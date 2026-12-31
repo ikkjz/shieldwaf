@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    name: test-${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile
+        run: python -m compileall -q app scripts tests plugin
+      - name: Unit tests (engine / whitelist / ratelimit / vhost)
+        run: python tests/test_units.py
+      - name: Integration tests (proxy / admin API / TLS SNI / plugin class)
+        run: python tests/test_proxy.py
+      - name: Build 宝塔 plugin zip
+        run: python scripts/build_plugin.py
+      - name: Shell syntax
+        if: runner.os == 'Linux'
+        run: |
+          bash -n plugin/shieldwaf/install.sh
+          bash -n plugin/shieldwaf/uninstall.sh
+          bash -n plugin/shieldwaf/shieldwaf.sh
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Linux'
+        with:
+          name: shieldwaf-bt-plugin-zip
+          path: dist/shieldwaf-bt-plugin-*.zip
