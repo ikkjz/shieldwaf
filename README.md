@@ -1,3 +1,13 @@
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: fc7dda81-0d80-42b0-866b-567f102204f4:9fbc7935-35b5-447a-bb0c-8b1854bc4383
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: fc7dda81-0d80-42b0-866b-567f102204f4:9fbc7935-35b5-447a-bb0c-8b1854bc4383
+  ReservedCode2: ""
+---
 # ShieldWAF
 
 **宝塔面板插件形态的轻量网站防火墙** —— 纯 Python 标准库实现，无需编译、无需第三方依赖；导入插件 zip 即用。
@@ -54,6 +64,12 @@ scripts/build_plugin.py  打「可导入宝塔插件」zip
 tests/             单元 + 集成测试（本地端口、本地假上游、自签证书）
 docs/INSTALL_BT.md 宝塔安装与接管步骤
 ```
+
+## 界面
+
+`docs/screenshots/` 里有插件页面的实际截图（概览 / 站点 / 事件 / 封禁 / 规则 / 白名单 / 设置 / 演练 / 手机宽度）：
+
+![概览](docs/screenshots/01-overview.png)
 
 ## 安装（宝塔面板）
 

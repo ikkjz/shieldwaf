@@ -1,3 +1,13 @@
+---
+AIGC:
+  Label: "1"
+  ContentProducer: 001191340100MA8QP9WJ5400000
+  ProduceID: fc7dda81-0d80-42b0-866b-567f102204f4:20b95fcc-87a3-44e2-9849-88bdaedb09d4
+  ReservedCode1: ""
+  ContentPropagator: 001191340100MA8QP9WJ5400000
+  PropagateID: fc7dda81-0d80-42b0-866b-567f102204f4:20b95fcc-87a3-44e2-9849-88bdaedb09d4
+  ReservedCode2: ""
+---
 # 在宝塔面板安装 ShieldWAF 插件
 
 ## 方式一：导入插件 zip（推荐）
