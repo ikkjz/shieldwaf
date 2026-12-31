@@ -1,0 +1,30 @@
+services:
+  shieldwaf:
+    build: .
+    image: shieldwaf:2.1.0
+    container_name: shieldwaf
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SHIELDWAF_HOME: /data
+      SHIELDWAF_DATA: /data/data
+      SHIELDWAF_HTTP_PORT: "80"
+      SHIELDWAF_HTTPS_PORT: "443"
+      SHIELDWAF_ENABLE_HTTPS: "1"
+      SHIELDWAF_ADMIN_HOST: 0.0.0.0
+      SHIELDWAF_ADMIN_PORT: "8789"
+      # 上游：宿主机上的 Nginx（宝塔站点已改 listen 127.0.0.1:18080/18443）
+      SHIELDWAF_UPSTREAM_HOST: host.docker.internal
+      SHIELDWAF_UPSTREAM_HTTP_PORT: "18080"
+      SHIELDWAF_UPSTREAM_HTTPS_PORT: "18443"
+      SHIELDWAF_VHOST_DIR: /vhosts
+    volumes:
+      - shieldwaf-data:/data
+      - /www/server/panel/vhost/nginx:/vhosts:ro
+      - /www/server/panel/vhost/cert:/vhosts-cert:ro
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+volumes:
+  shieldwaf-data:

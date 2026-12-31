@@ -15,8 +15,8 @@ import (
 	"io"
 	"math/big"
 	"net/http"
-	"net/url"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -479,4 +479,3 @@ func makeTestCert(t *testing.T, cn, dir string) (string, string) {
 	writeFile(t, keyPath, string(pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})))
 	return certPath, keyPath
 }
-

@@ -243,6 +243,29 @@ class shieldwaf_main(object):
             item_id = 0
         return _out(_api("POST", "/api/whitelist/delete", {"id": item_id}), "已移除")
 
+    # ---- v2.1：大屏 / 旁路镜像 / 多机联防 / TLS 指纹 / 规则包在线同步 ----
+
+    def get_screen(self, get=None):
+        return _out(_api("GET", "/api/screen"), "查询成功")
+
+    def get_mirror(self, get=None):
+        return _out(_api("GET", "/api/mirror"), "查询成功")
+
+    def mirror_test(self, get=None):
+        return _out(_api("POST", "/api/mirror/test", {}), "已发送测试请求")
+
+    def get_federation(self, get=None):
+        return _out(_api("GET", "/api/federation"), "查询成功")
+
+    def federation_ping(self, get=None):
+        return _out(_api("POST", "/api/federation/ping", {}), "已发送心跳")
+
+    def get_tlsfp(self, get=None):
+        return _out(_api("GET", "/api/tlsfp"), "查询成功")
+
+    def rulepack_sync(self, get=None):
+        return _out(_api("POST", "/api/rulepacks/sync", {}), "规则包已同步")
+
     # ---- 演练 / 重载 ----
 
     def simulate(self, get=None):

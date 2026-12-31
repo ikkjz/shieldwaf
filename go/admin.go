@@ -98,6 +98,18 @@ func (s *Server) serveAdmin(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true, "version": Version, "time": float64(time.Now().UnixNano()) / 1e9})
 		return
 	}
+	// 多机联防：对等节点用 X-Federation-Token 推送封禁 / 心跳，不走管理员 token
+	if path == "/api/federation/ban" && r.Method == http.MethodPost {
+		s.handleFederationBan(w, r)
+		return
+	}
+	if path == "/api/federation/ping" && r.Method == http.MethodPost {
+		if s.fedTokenOK(r.Header.Get("X-Federation-Token")) {
+			okJSON(w, map[string]any{"pong": true, "name": s.store.Setting("federation_name")})
+			return
+		}
+		// 没有联邦 token 时继续走管理员 token 校验（管理员点“测试联防”会调用 federationPing）
+	}
 	token := r.Header.Get("X-Waf-Token")
 	if token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(s.adminToken)) != 1 {
 		writeJSON(w, 401, map[string]any{"ok": false, "error": "unauthorized"})
@@ -165,7 +177,18 @@ func (s *Server) adminGet(w http.ResponseWriter, r *http.Request, path string, q
 		okJSON(w, map[string]any{"enabled": s.store.SettingBool("geoip_enabled", false), "entries": s.geoCount(),
 			"mode": s.store.Setting("geoip_mode"), "countries": s.store.Setting("geoip_countries")})
 	case "/api/rulepacks":
-		okJSON(w, map[string]any{"packs": s.store.RulepackList()})
+		okJSON(w, map[string]any{"packs": s.store.RulepackList(),
+			"url": s.store.Setting("rulepack_url"), "auto": s.store.SettingBool("rulepack_auto", false),
+			"last_check": s.store.Setting("rulepack_last_check"), "last_result": s.store.Setting("rulepack_last_result")})
+	case "/api/screen":
+		okJSON(w, s.screenData())
+	case "/api/mirror":
+		okJSON(w, s.mirrorStats())
+	case "/api/federation":
+		okJSON(w, s.fedStats())
+	case "/api/tlsfp":
+		okJSON(w, map[string]any{"enabled": s.store.SettingBool("tls_fp_enabled", false),
+			"block": s.store.Setting("tls_fp_block"), "tracked": s.fp.size()})
 	default:
 		fail(w, 404, "not found")
 	}
@@ -345,6 +368,19 @@ func (s *Server) adminPost(w http.ResponseWriter, r *http.Request, path string) 
 		okJSON(w, map[string]any{"restored": restored, "note": "已还原 Nginx 站点配置文件；请重载 Nginx（nginx -s reload）"})
 	case "/api/rulepacks/import":
 		s.rulepackImport(w, readBodyJSON(r))
+	case "/api/rulepacks/sync":
+		n, err := s.syncRulepack()
+		if err != nil {
+			fail(w, 400, err.Error())
+			return
+		}
+		okJSON(w, map[string]any{"imported": n})
+	case "/api/mirror/test":
+		s.mirrorTest(w)
+	case "/api/federation/ping":
+		s.federationPing(w)
+	case "/api/federation/ban":
+		s.handleFederationBan(w, r)
 	case "/api/shutdown":
 		okJSON(w, map[string]any{"stopping": true})
 		go func() {
@@ -414,4 +450,99 @@ func (s *Server) rulepackImport(w http.ResponseWriter, body map[string]any) {
 		return
 	}
 	okJSON(w, map[string]any{"imported": n})
+}
+
+// ---------------------------------------------------------------- v2.1 新接口实现
+
+// handleFederationBan 接收对等节点推送的封禁（X-Federation-Token 校验）。
+func (s *Server) handleFederationBan(w http.ResponseWriter, r *http.Request) {
+	if !s.store.SettingBool("federation_enabled", false) {
+		fail(w, 403, "federation disabled")
+		return
+	}
+	if !s.fedTokenOK(r.Header.Get("X-Federation-Token")) {
+		fail(w, 403, "bad federation token")
+		return
+	}
+	body := readBodyJSON(r)
+	ip := strings.TrimSpace(str(body, "ip"))
+	if !validIPOrCIDR(ip) {
+		fail(w, 400, "IP 格式无效")
+		return
+	}
+	minutes := int(num(body, "minutes"))
+	if minutes <= 0 {
+		minutes = s.store.SettingInt("ban_default_minutes", 60)
+	}
+	reason := str(body, "reason")
+	if reason == "" {
+		reason = "federation"
+	}
+	from := str(body, "from")
+	if from != "" {
+		reason = "federation(" + from + "): " + reason
+	}
+	s.ban(ip, minutes, reason, "federation")
+	s.fed.mu.Lock()
+	s.fed.received++
+	s.fed.mu.Unlock()
+	okJSON(w, map[string]any{"banned": ip, "minutes": minutes})
+}
+
+// mirrorTest 往镜像上游发一条测试请求。
+func (s *Server) mirrorTest(w http.ResponseWriter) {
+	up := strings.TrimSpace(s.store.Setting("mirror_upstream"))
+	if up == "" {
+		fail(w, 400, "未配置 mirror_upstream")
+		return
+	}
+	req, err := http.NewRequest("GET", strings.TrimRight(up, "/")+"/.swaf_mirror_test", nil)
+	if err != nil {
+		fail(w, 400, err.Error())
+		return
+	}
+	req.Header.Set("X-ShieldWAF-Mirror", "1")
+	resp, err := s.mirror.client.Do(req)
+	if err != nil {
+		fail(w, 502, "镜像上游请求失败: "+err.Error())
+		return
+	}
+	io.Copy(io.Discard, io.LimitReader(resp.Body, 65536))
+	resp.Body.Close()
+	okJSON(w, map[string]any{"mirror_status": resp.StatusCode, "verdict": resp.Header.Get("X-ShieldWAF-Verdict")})
+}
+
+// federationPing 向每个对等节点发 /api/federation/ping，返回各自结果。
+func (s *Server) federationPing(w http.ResponseWriter) {
+	peers := splitList(s.store.Setting("federation_peers"))
+	token := strings.TrimSpace(s.store.Setting("federation_token"))
+	client := &http.Client{Timeout: 5 * time.Second}
+	results := []map[string]any{}
+	for _, peer := range peers {
+		req, _ := http.NewRequest("POST", strings.TrimRight(peer, "/")+"/api/federation/ping", strings.NewReader(`{"ping":true}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Federation-Token", token)
+		start := time.Now()
+		resp, err := client.Do(req)
+		item := map[string]any{"peer": peer}
+		if err != nil {
+			item["ok"] = false
+			item["error"] = err.Error()
+		} else {
+			io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+			resp.Body.Close()
+			item["ok"] = resp.StatusCode == 200
+			item["status"] = resp.StatusCode
+		}
+		item["ms"] = time.Since(start).Milliseconds()
+		results = append(results, item)
+	}
+	okJSON(w, map[string]any{"results": results})
+}
+
+// fedTokenOK 校验对等节点的联邦令牌（空令牌一律拒绝）。
+func (s *Server) fedTokenOK(got string) bool {
+	want := strings.TrimSpace(s.store.Setting("federation_token"))
+	got = strings.TrimSpace(got)
+	return want != "" && subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }

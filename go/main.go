@@ -23,17 +23,17 @@ import (
 )
 
 // Version 由 -ldflags "-X main.Version=..." 覆盖（见 .github/workflows/release.yml）。
-var Version = "2.0.0"
+var Version = "2.1.0"
 
 // ---------------------------------------------------------------- App
 
 type App struct {
-	cfg   Config
-	srv   *Server
-	httpLn, httpsLn, adminLn       net.Listener
-	httpSrv, httpsSrv, adminSrv    *http.Server
-	stopOnce                       sync.Once
-	stopCh                         chan struct{}
+	cfg                                              Config
+	srv                                              *Server
+	httpLn, httpsLn, adminLn                         net.Listener
+	httpSrv, httpsSrv, adminSrv                      *http.Server
+	stopOnce                                         sync.Once
+	stopCh                                           chan struct{}
 	httpPortActual, httpsPortActual, adminPortActual int
 }
 
@@ -79,7 +79,9 @@ func StartApp(cfg Config) (*App, error) {
 			a.httpsPortActual = httpsLn.Addr().(*net.TCPAddr).Port
 			tlsCfg := &tls.Config{GetCertificate: srv.certs.GetCertificate, MinVersion: tls.VersionTLS12}
 			a.httpsSrv = &http.Server{Handler: srv, TLSConfig: tlsCfg, ReadHeaderTimeout: 15 * time.Second}
-			go func() { _ = a.httpsSrv.ServeTLS(httpsLn, "", "") }()
+			// 在 TLS 握手之前先嗅探 ClientHello 算 JA3/JA4 指纹（fpListener 把字节原样交回）
+			fpLn := &fpListener{Listener: httpsLn, fp: srv.fp}
+			go func() { _ = a.httpsSrv.ServeTLS(fpLn, "", "") }()
 		}
 	}
 
@@ -94,6 +96,7 @@ func StartApp(cfg Config) (*App, error) {
 	go func() { _ = a.adminSrv.Serve(adminLn) }()
 
 	go srv.certs.RefreshLoop(a.stopCh)
+	go srv.rulepackLoop(a.stopCh)
 	_ = os.MkdirAll(filepath.Dir(cfg.PIDFile), 0o700)
 	_ = os.WriteFile(cfg.PIDFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
 	return a, nil
@@ -182,6 +185,8 @@ func main() {
 		code = cmdRulepackSign(args)
 	case "rulepack-import":
 		code = cmdRulepackImport(args)
+	case "rulepack-sync":
+		code = cmdRulepackSync()
 	case "version", "-v", "--version":
 		fmt.Println("shieldwafd", Version)
 	case "help", "-h", "--help":
@@ -195,7 +200,22 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("用法: shieldwafd <run|status|stop|sites|events|ban|unban|simulate|takeover|restore|watchdog|rulepack-keygen|rulepack-sign|rulepack-import|version>")
+	fmt.Println("用法: shieldwafd <run|status|stop|sites|events|ban|unban|simulate|takeover|restore|watchdog|rulepack-keygen|rulepack-sign|rulepack-import|rulepack-sync|version>")
+}
+
+// cmdRulepackSync 通过管理 API 触发一次规则包在线同步（POST /api/rulepacks/sync）。
+func cmdRulepackSync() int {
+	res, err := adminCall("POST", "/api/rulepacks/sync", map[string]any{})
+	if err != nil {
+		fmt.Println("同步失败:", err)
+		return 1
+	}
+	if okv, _ := res["ok"].(bool); !okv {
+		fmt.Println("同步失败:", res["error"])
+		return 1
+	}
+	fmt.Println("规则包同步完成，导入", res["imported"], "条")
+	return 0
 }
 
 func cmdRun() int {

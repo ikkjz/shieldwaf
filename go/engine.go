@@ -17,6 +17,7 @@ type Req struct {
 	Body    []byte
 	IP      string
 	Host    string
+	TLS     string // "ja3=<md5> ja4=<...>"（HTTPS 连接才有）
 }
 
 type Match struct {
@@ -153,6 +154,7 @@ func InspectRequest(st *Store, r Req) Verdict {
 		"headers": headerPre,
 		"cookie":  decodeValue(cookie),
 		"method":  strings.ToUpper(r.Method),
+		"tls":     r.TLS,
 	}
 
 	wl := st.Whitelist()

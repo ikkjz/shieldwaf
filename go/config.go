@@ -116,17 +116,37 @@ func DefaultSettings() map[string]string {
 		"static_ext":          "css,js,png,jpg,jpeg,gif,ico,svg,woff,woff2,ttf,eot,mp4,webp",
 		"block_status":        "403",
 		// ---- v2 新增 ----
-		"pow_enabled":            "0", // CC 超限时先出 JS 难度挑战（花钱算法：sha256 前导零）
-		"pow_difficulty":         "4", // 前导零十六进制位数（4 ≈ 6.5 万次哈希，~100ms）
-		"pow_pass_minutes":       "30",
-		"geoip_enabled":          "0",
-		"geoip_mode":             "block", // block=封禁列表内国家；allow=只放行列表内国家
-		"geoip_countries":        "",      // 逗号分隔国家码，例如 CN,HK,TW
-		"geoip_whitelist_local":  "1",     // 内网/回环地址不过地域检查
-		"resp_scan_enabled":      "0",
-		"resp_scan_action":       "log", // log=只记录；block=直接拦截
-		"resp_scan_types":        "idcard,bankcard", // 逗号分隔：idcard / bankcard / mobile
-		"resp_scan_limit":        "524288",
+		"pow_enabled":             "0", // CC 超限时先出 JS 难度挑战（花钱算法：sha256 前导零）
+		"pow_difficulty":          "4", // 前导零十六进制位数（4 ≈ 6.5 万次哈希，~100ms）
+		"pow_pass_minutes":        "30",
+		"geoip_enabled":           "0",
+		"geoip_mode":              "block", // block=封禁列表内国家；allow=只放行列表内国家
+		"geoip_countries":         "",      // 逗号分隔国家码，例如 CN,HK,TW
+		"geoip_whitelist_local":   "1",     // 内网/回环地址不过地域检查
+		"resp_scan_enabled":       "0",
+		"resp_scan_action":        "log",             // log=只记录；block=直接拦截
+		"resp_scan_types":         "idcard,bankcard", // 逗号分隔：idcard / bankcard / mobile
+		"resp_scan_limit":         "524288",
 		"rulepack_allow_unsigned": "0",
+		// ---- v2.1 新增 ----
+		"tls_fp_enabled":            "0",
+		"tls_fp_block":              "", // 逗号分隔 JA3 md5 或 JA4 前缀
+		"honeypot_enabled":          "0",
+		"honeypot_paths":            `(?i)^/(\.git/|\.env|phpmyadmin|pma/|dbadmin|\.svn/|wp-config\.php\.bak|backup\.zip|\.DS_Store)`,
+		"honeypot_users":            "admin,root,test,administrator",
+		"honeypot_ban_minutes":      "1440",
+		"mirror_enabled":            "0",
+		"mirror_upstream":           "",
+		"mirror_sample":             "100",
+		"federation_enabled":        "0",
+		"federation_name":           "",
+		"federation_token":          "",
+		"federation_peers":          "",
+		"federation_push":           "1",
+		"rulepack_url":              "",
+		"rulepack_auto":             "0",
+		"rulepack_interval_minutes": "1440",
+		"rulepack_last_check":       "",
+		"rulepack_last_result":      "",
 	}
 }

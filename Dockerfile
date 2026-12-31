@@ -4,7 +4,7 @@ FROM golang:1.24-alpine AS build
 WORKDIR /src
 COPY go/go.mod ./
 COPY go/ ./
-ARG VERSION=2.0.0
+ARG VERSION=2.1.0
 RUN CGO_ENABLED=0 go build -trimpath -buildvcs=false \
       -ldflags "-s -w -buildid= -X main.Version=${VERSION}" -o /out/shieldwafd .
 

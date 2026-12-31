@@ -73,6 +73,8 @@ pre{background:#0e2427;color:#d6eae6;border-radius:10px;padding:12px;overflow:au
     <button class="tab" data-p="whitelist">白名单</button>
     <button class="tab" data-p="settings">设置</button>
     <button class="tab" data-p="simulate">演练</button>
+    <button class="tab" data-p="ext">扩展</button>
+    <button class="tab" data-p="screen">大屏</button>
   </div>
 
   <section class="pane on" id="pane-overview">
@@ -180,6 +182,44 @@ pre{background:#0e2427;color:#d6eae6;border-radius:10px;padding:12px;overflow:au
       <pre id="sim-out">等待演练…</pre>
     </div>
   </section>
+
+  <section class="pane" id="pane-ext">
+    <div class="panel">
+      <h3>旁路镜像（Shadow / Mirror）</h3>
+      <p class="hint">开启后，把请求的副本异步发到 mirror_upstream（带 X-ShieldWAF-Mirror: 1 头，可指向另一台观察模式的 ShieldWAF），不影响真实响应。</p>
+      <div class="row"><button class="small" id="btn-mirror-refresh">刷新</button><button class="small" id="btn-mirror-test">发送测试请求</button></div>
+      <pre id="mirror-out" class="hint">-</pre>
+    </div>
+    <div class="panel">
+      <h3>多机联防（Federation）</h3>
+      <p class="hint">本机封禁某个 IP 时，会推送给 federation_peers 里的对等节点（需相同的 federation_token）。</p>
+      <div class="row"><button class="small" id="btn-fed-refresh">刷新</button><button class="small" id="btn-fed-ping">测试连通</button></div>
+      <pre id="fed-out" class="hint">-</pre>
+    </div>
+    <div class="panel">
+      <h3>规则包在线订阅</h3>
+      <p class="hint">在设置里填 rulepack_url（Ed25519 签名的 JSON 规则包），可手动同步或开启自动同步。</p>
+      <div class="row"><button class="small" id="btn-rp-sync">立即同步</button><button class="small" id="btn-rp-refresh">刷新状态</button></div>
+      <pre id="rp-out" class="hint">-</pre>
+    </div>
+    <div class="panel">
+      <h3>TLS 指纹（JA3 / JA4）</h3>
+      <p class="hint">HTTPS 连接在握手前先嗅探 ClientHello 算 JA3/JA4。在设置里开启 tls_fp_enabled 并填 tls_fp_block（JA3 md5 或 JA4 前缀，逗号分隔）即可拦截。</p>
+      <pre id="tlsfp-out" class="hint">-</pre>
+    </div>
+  </section>
+
+  <section class="pane" id="pane-screen">
+    <div class="panel" style="padding:0;overflow:hidden;background:#081826;border-radius:14px;border-color:#0e2a3c">
+      <canvas id="globe" width="1000" height="440" style="display:block;width:100%;height:auto"></canvas>
+    </div>
+    <div class="cards" id="screen-cards"></div>
+    <div class="row">
+      <div class="panel grow"><h3>TOP 规则（近 1 小时）</h3><div id="screen-rules" class="hint">-</div></div>
+      <div class="panel grow"><h3>TOP IP（近 1 小时）</h3><div id="screen-ips" class="hint">-</div></div>
+    </div>
+    <div class="panel"><h3>最近事件</h3><div id="screen-events" class="hint">-</div></div>
+  </section>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -227,6 +267,8 @@ function loadPane(name){
   if(name === 'rules') loadRules();
   if(name === 'whitelist') loadWhitelist();
   if(name === 'settings') loadSettings();
+  if(name === 'ext') loadExt();
+  if(name === 'screen') loadScreen();
 }
 
 /* ---------------- overview ---------------- */
@@ -387,7 +429,16 @@ var SETTING_FIELDS = [
   ['cc_ban_enabled', 'CC 自动封禁', 'select', ['1','0']], ['cc_violations', '超限次数阈值', 'text'],
   ['cc_ban_minutes', 'CC 封禁分钟', 'text'], ['login_burst', '登录爆破次数', 'text'],
   ['login_ban_minutes', '爆破封禁分钟', 'text'], ['ban_default_minutes', '手动封禁默认分钟', 'text'],
-  ['body_scan_enabled', '检测请求体', 'select', ['1','0']]
+  ['body_scan_enabled', '检测请求体', 'select', ['1','0']],
+  ['tls_fp_enabled', 'TLS 指纹拦截', 'select', ['0','1']], ['tls_fp_block', 'JA3/JA4 黑名单', 'text'],
+  ['honeypot_enabled', '蜜罐/蜜饵', 'select', ['0','1']], ['honeypot_users', '蜜饵用户名', 'text'],
+  ['honeypot_ban_minutes', '蜜罐封禁分钟', 'text'], ['honeypot_paths', '蜜罐路径正则', 'text'],
+  ['mirror_enabled', '旁路镜像', 'select', ['0','1']], ['mirror_upstream', '镜像上游 URL', 'text'],
+  ['mirror_sample', '镜像采样 %', 'text'],
+  ['federation_enabled', '多机联防', 'select', ['0','1']], ['federation_name', '本节点名', 'text'],
+  ['federation_token', '联防令牌', 'text'], ['federation_peers', '对等节点 URL', 'text'],
+  ['rulepack_url', '规则包订阅 URL', 'text'], ['rulepack_auto', '规则包自动同步', 'select', ['0','1']],
+  ['rulepack_interval_minutes', '同步间隔（分）', 'text']
 ];
 function loadSettings(){
   call('get_settings', {}).then(function(d){
@@ -397,7 +448,7 @@ function loadSettings(){
       var v = s[f[0]] === undefined ? '' : String(s[f[0]]);
       var ctl;
       if(f[2] === 'select') ctl = '<select data-key="' + f[0] + '">' + f[3].map(function(o){ return '<option value="' + o + '"' + (v === o ? ' selected' : '') + '>' + o + '</option>'; }).join('') + '</select>';
-      else ctl = '<input data-key="' + f[0] + '" value="' + esc(v) + '" style="width:110px">';
+      else ctl = '<input data-key="' + f[0] + '" value="' + esc(v) + '" style="width:' + (v.length > 14 || /url|peers|paths|block|token|users/.test(f[0]) ? '240px' : '110px') + '">';
       return '<label>' + f[1] + ctl + '</label>';
     }).join('');
   });
@@ -422,6 +473,109 @@ document.getElementById('btn-simulate').addEventListener('click', function(){
     el.textContent = lines.join('\n');
   });
 });
+
+
+/* ---------------- v2.1：扩展（镜像 / 联防 / 规则包 / TLS 指纹） ---------------- */
+function loadExt(){
+  call('get_mirror', {}).then(function(d){ document.getElementById('mirror-out').textContent = d.status ? ('已发送 ' + d.sent + ' · 失败 ' + d.failed + ' · 镜像判定拦截 ' + d.blocked + '\n上游: ' + (d.upstream || '(未配置)') + '  采样: ' + d.sample + '%') : (d.msg || '查询失败'); });
+  call('get_federation', {}).then(function(d){ document.getElementById('fed-out').textContent = d.status ? ('已推送 ' + d.sent + ' · 失败 ' + d.failed + ' · 已接收 ' + d.received + '\n节点: ' + (d.name || '(未命名)') + '  对等: ' + ((d.peers || []).join(', ') || '(未配置)')) : (d.msg || '查询失败'); });
+  call('get_tlsfp', {}).then(function(d){ document.getElementById('tlsfp-out').textContent = d.status ? ('拦截开关: ' + (d.enabled ? '开' : '关') + '  黑名单: ' + (d.block || '(空)') + '  当前跟踪连接: ' + d.tracked) : (d.msg || '查询失败'); });
+  call('get_settings', {}).then(function(d){ if(d.status){ var s = d.settings || {}; document.getElementById('rp-out').textContent = '订阅地址: ' + (s.rulepack_url || '(未配置)') + '\n自动同步: ' + (s.rulepack_auto === '1' ? '开' : '关') + '  上次检查: ' + (s.rulepack_last_check || '-') + '\n上次结果: ' + (s.rulepack_last_result || '-'); } });
+}
+document.getElementById('btn-mirror-refresh').addEventListener('click', loadExt);
+document.getElementById('btn-fed-refresh').addEventListener('click', loadExt);
+document.getElementById('btn-rp-refresh').addEventListener('click', loadExt);
+document.getElementById('btn-mirror-test').addEventListener('click', function(){ call('mirror_test', {}).then(function(r){ toast(r.status ? ('镜像上游响应: HTTP ' + r.mirror_status + ' ' + (r.verdict || '')) : (r.msg || '失败'), !r.status); loadExt(); }); });
+document.getElementById('btn-fed-ping').addEventListener('click', function(){ call('federation_ping', {}).then(function(r){ toast(r.status ? ('心跳结果: ' + JSON.stringify(r.results || [])) : (r.msg || '失败'), !r.status); loadExt(); }); });
+document.getElementById('btn-rp-sync').addEventListener('click', function(){ call('rulepack_sync', {}).then(function(r){ toast(r.status ? ('已同步，导入 ' + (r.imported || 0) + ' 条规则') : (r.msg || '同步失败'), !r.status); loadExt(); }); });
+
+/* ---------------- v2.1：3D 攻击大屏（Canvas 旋转地球 + 攻击弧线） ---------------- */
+var globeTimer = null, globeRot = 0, globeArcs = [], globeData = null;
+function globeProject(lat, lon, rot){
+  var la = lat * Math.PI / 180, lo = lon * Math.PI / 180 + rot;
+  var x = Math.cos(la) * Math.sin(lo), y = Math.sin(la), z = Math.cos(la) * Math.cos(lo);
+  return {x: x, y: y, z: z};
+}
+function globeDraw(){
+  var cv = document.getElementById('globe'); if(!cv) return;
+  var ctx = cv.getContext('2d'), W = cv.width, H = cv.height, cx = W / 2, cy = H / 2, R = Math.min(W, H) * 0.42;
+  ctx.clearRect(0, 0, W, H);
+  // 背景渐变
+  var bg = ctx.createRadialGradient(cx, cy, 10, cx, cy, R * 1.8);
+  bg.addColorStop(0, '#0f3145'); bg.addColorStop(1, '#04121d');
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+  // 经纬线
+  ctx.lineWidth = 1;
+  for(var lat = -60; lat <= 60; lat += 30){
+    ctx.beginPath(); var started = false;
+    for(var lon = -180; lon <= 180; lon += 5){
+      var p = globeProject(lat, lon, globeRot);
+      if(p.z < 0){ started = false; continue; }
+      var sx = cx + p.x * R, sy = cy - p.y * R;
+      if(!started){ ctx.moveTo(sx, sy); started = true; } else ctx.lineTo(sx, sy);
+    }
+    ctx.strokeStyle = 'rgba(80,200,220,.22)'; ctx.stroke();
+  }
+  for(var lon2 = -180; lon2 < 180; lon2 += 30){
+    ctx.beginPath(); var st2 = false;
+    for(var la2 = -90; la2 <= 90; la2 += 5){
+      var q = globeProject(la2, lon2, globeRot);
+      if(q.z < 0){ st2 = false; continue; }
+      var sx2 = cx + q.x * R, sy2 = cy - q.y * R;
+      if(!st2){ ctx.moveTo(sx2, sy2); st2 = true; } else ctx.lineTo(sx2, sy2);
+    }
+    ctx.strokeStyle = 'rgba(80,200,220,.18)'; ctx.stroke();
+  }
+  // 外圈光晕
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.strokeStyle = 'rgba(90,220,240,.35)'; ctx.stroke();
+  // 攻击弧线：从随机“来源地”飞到随机“目标地”
+  if(Math.random() < 0.25 && globeArcs.length < 26){
+    globeArcs.push({slat: (Math.random() * 120 - 60), slon: Math.random() * 360 - 180,
+      tlat: (Math.random() * 80 - 40), tlon: Math.random() * 360 - 180, t: 0});
+  }
+  for(var i = globeArcs.length - 1; i >= 0; i--){
+    var a = globeArcs[i]; a.t += 0.02;
+    if(a.t >= 1){ globeArcs.splice(i, 1); continue; }
+    var s0 = globeProject(a.slat, a.slon, globeRot), e0 = globeProject(a.tlat, a.tlon, globeRot);
+    var mx = (s0.x + e0.x) / 2, my = (s0.y + e0.y) / 2;
+    var lift = 1 + 0.35 * Math.sqrt((s0.x - e0.x) * (s0.x - e0.x) + (s0.y - e0.y) * (s0.y - e0.y)) + 0.05;
+    var qx = mx * lift, qy = my * lift;
+    var sx3 = cx + s0.x * R, sy3 = cy - s0.y * R, ex3 = cx + e0.x * R, ey3 = cy - e0.y * R;
+    var mx3 = cx + qx * R, my3 = cy - qy * R;
+    ctx.beginPath(); ctx.moveTo(sx3, sy3);
+    ctx.quadraticCurveTo(mx3, my3, sx3 + (ex3 - sx3) * a.t, sy3 + (ey3 - sy3) * a.t);
+    ctx.strokeStyle = 'rgba(255,90,90,' + (0.85 * (1 - a.t)) + ')'; ctx.lineWidth = 1.6; ctx.stroke();
+    // 头部的亮点
+    var hx = (1 - a.t) * (1 - a.t) * sx3 + 2 * (1 - a.t) * a.t * mx3 + a.t * a.t * ex3;
+    var hy = (1 - a.t) * (1 - a.t) * sy3 + 2 * (1 - a.t) * a.t * my3 + a.t * a.t * ey3;
+    ctx.beginPath(); ctx.arc(hx, hy, 2.2, 0, Math.PI * 2); ctx.fillStyle = '#ffd166'; ctx.fill();
+  }
+  globeRot += 0.004;
+}
+function loadScreen(){
+  function refresh(){
+    call('get_screen', {}).then(function(d){
+      if(!d.status) return;
+      globeData = d;
+      var ov = d.overview || {};
+      var stx = ov.stats || {};
+      document.getElementById('screen-cards').innerHTML = [
+        ['请求', stx.requests || 0], ['拦截', stx.blocked || 0], ['今日拦截', ov.blocked_today || 0],
+        ['封禁中', ov.bans_active || 0], ['启用规则', ov.rules_enabled || 0], ['已接管站点', ov.taken_over || 0]
+      ].map(function(x){ return '<div class="card"><div class="num">' + x[1] + '</div><div class="lbl">' + x[0] + '</div></div>'; }).join('');
+      var tr = d.top_rules || [], ti = d.top_ips || [];
+      document.getElementById('screen-rules').innerHTML = tr.length ? tr.map(function(r){ return '<div>' + esc(r.rule_id || r.RuleID || '') + ' <b>' + (r.count || r.Count || 0) + '</b></div>'; }).join('') : '暂无数据';
+      document.getElementById('screen-ips').innerHTML = ti.length ? ti.map(function(r){ return '<div>' + esc(r.ip || r.IP || '') + ' <b>' + (r.count || r.Count || 0) + '</b></div>'; }).join('') : '暂无数据';
+      var evs = (d.events || []).slice(0, 12);
+      document.getElementById('screen-events').innerHTML = evs.length ? evs.map(function(e){ return '<div>' + fmt(e.ts) + ' · ' + esc(e.ip) + ' · ' + esc(e.method) + ' ' + esc(e.path).slice(0, 60) + ' · ' + esc(e.rule_id || e.category) + '</div>'; }).join('') : '暂无事件';
+    });
+  }
+  refresh();
+  if(globeTimer) clearInterval(globeTimer);
+  globeTimer = setInterval(function(){ globeDraw(); }, 60);
+  var refreshTimer = setInterval(function(){ if(!document.getElementById('pane-screen').classList.contains('on')){ clearInterval(refreshTimer); return; } refresh(); }, 5000);
+  setTimeout(refresh, 1500);
+}
 
 /* ---------------- service buttons ---------------- */
 ['start','restart','stop'].forEach(function(action){

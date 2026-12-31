@@ -890,16 +890,6 @@
   "cve": "CVE-2014-6271"
  },
  {
-  "rule_id": "CVE-2021-44228",
-  "name": "Log4Shell ${jndi:} 载荷（CVE-2021-44228）",
-  "category": "rce",
-  "target": "url",
-  "severity": 5,
-  "pattern": "(?i)\\$\\{\\s*(?:jndi|lower|upper|env|sys|ctx|main)\\s*:",
-  "action": "block",
-  "cve": "CVE-2021-44228"
- },
- {
   "rule_id": "CVE-2022-26134",
   "name": "Confluence OGNL 注入（CVE-2022-26134）",
   "category": "rce",
@@ -968,5 +958,645 @@
   "pattern": "(?i)/global-protect/(?:login|portal)\\.esp",
   "action": "block",
   "cve": "CVE-2024-3400"
+ },
+ {
+  "rule_id": "NOSQL-001",
+  "name": "MongoDB 操作符注入（$ne/$gt/$regex/$where）",
+  "category": "nosqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)(?:\\$where|\\$ne|\\$gt|\\$gte|\\$lt|\\$lte|\\$regex|\\$exists|\\$nin|\\$in)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "NOSQL-002",
+  "name": "JSON 请求体中的 $ 操作符键",
+  "category": "nosqli",
+  "target": "body",
+  "severity": 5,
+  "pattern": "\"\\$(?:where|ne|gt|gte|lt|lte|regex|exists|in|nin|or|and)\"\\s*:",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "NOSQL-003",
+  "name": "查询串里的 [$ne]= 形式注入",
+  "category": "nosqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "\\[\\$[a-z]+\\]\\s*=",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XXE-001",
+  "name": "XML 外部实体声明 <!ENTITY>",
+  "category": "xxe",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)<!ENTITY\\s+(?:%|\\w+)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XXE-002",
+  "name": "DOCTYPE 外部 DTD（SYSTEM/PUBLIC）",
+  "category": "xxe",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)<!DOCTYPE\\s+[^>\\s]+\\s+(?:SYSTEM|PUBLIC)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XXE-003",
+  "name": "外部实体读取本地文件 / 内网",
+  "category": "xxe",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)\\bSYSTEM\\s+[\\\"'](?:file|http|ftp|expect|php)://",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSRF-001",
+  "name": "SSRF：url 参数指向回环地址",
+  "category": "ssrf",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)[?&](?:url|dest|target|uri|proxy|fetch|redirect|callback|next|src|link|image|file|path)=https?://(?:127\\.0\\.0\\.1|localhost|0\\.0\\.0\\.0|\\[::1\\]|::1)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSRF-002",
+  "name": "SSRF：云元数据地址 169.254.169.254",
+  "category": "ssrf",
+  "target": "url",
+  "severity": 5,
+  "pattern": "169\\.254\\.169\\.254|metadata\\.google\\.internal|100\\.100\\.100\\.200",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSRF-003",
+  "name": "SSRF：gopher/dict/ldap/file 等危险协议",
+  "category": "ssrf",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)(?:^|[?&](?:url|dest|target|uri|src|file|path|proxy)=)(?:gopher|dict|ldap|tftp|file)://",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSRF-004",
+  "name": "SSRF：url 参数指向内网地址段",
+  "category": "ssrf",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)[?&](?:url|dest|target|uri|src|proxy)=https?://(?:10\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}|192\\.168\\.\\d{1,3}\\.\\d{1,3}|172\\.(?:1[6-9]|2\\d|3[01])\\.\\d{1,3}\\.\\d{1,3})",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "LDAP-001",
+  "name": "LDAP 过滤器注入（)(uid=* 形式）",
+  "category": "ldap",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\(\\s*\\|\\s*\\(|\\)\\s*\\(\\s*(?:uid|cn|sn|mail|user|objectclass)\\s*=\\s*\\*",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "LDAP-002",
+  "name": "LDAP 通配符注入（=*） )",
+  "category": "ldap",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)[?&](?:user|username|uid|cn|login|mail)=[^&]*\\*\\)",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "CRLF-001",
+  "name": "CRLF 响应头注入（URL 中出现 CR/LF）",
+  "category": "crlf",
+  "target": "url",
+  "severity": 5,
+  "pattern": "[\\r\\n]",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-001",
+  "name": "模板注入 {{7*7}}（Jinja2/Twig）",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "\\{\\{\\s*\\d{1,4}\\s*[*+]\\s*\\d{1,4}\\s*\\}\\}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-002",
+  "name": "模板注入 {{__class__/config/popen}}",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\{\\{[^}]{0,60}(?:__class__|__mro__|__subclasses__|config|popen|system|exec|getenv|globals)[^}]{0,60}\\}\\}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-003",
+  "name": "模板注入 ${7*7}（Freemarker/Spring EL）",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "\\$\\{\\s*\\d{1,4}\\s*[*+]\\s*\\d{1,4}\\s*\\}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-004",
+  "name": "模板注入 #{7*7}（Thymeleaf/Spring）",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "#\\{\\s*\\d{1,4}\\s*[*+]\\s*\\d{1,4}\\s*\\}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-005",
+  "name": "JSP 表达式 <%= Runtime/ProcessBuilder %>",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)<%=?\\s*(?:request|application|session|Runtime|ProcessBuilder|new\\s+java)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SSTI-006",
+  "name": "模板注入 ${jndi:...} / ${script:...}（Text4Shell）",
+  "category": "ssti",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\s*(?:jndi|script|dns|url|file|env|sys|date|java|lower|upper)\\s*:",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "DESER-001",
+  "name": "Java 反序列化（base64 魔数 rO0AB）",
+  "category": "deser",
+  "target": "body",
+  "severity": 5,
+  "pattern": "rO0AB[A-Za-z0-9+/]{8,}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "DESER-002",
+  "name": "Java 反序列化（%AC%ED 流头）",
+  "category": "deser",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)%AC%ED%00%05",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "DESER-003",
+  "name": "PHP 反序列化对象 O:8:\"...\"",
+  "category": "deser",
+  "target": "body",
+  "severity": 5,
+  "pattern": "O:\\d+:\\\"[A-Za-z_\\\\][\\w\\\\]*\\\":\\d+:\\{",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "DESER-004",
+  "name": "Python pickle（base64 魔数 gASV）",
+  "category": "deser",
+  "target": "body",
+  "severity": 5,
+  "pattern": "gASV[A-Za-z0-9+/]{8,}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "DESER-005",
+  "name": "Java 反序列化利用链类名（InvokerTransformer 等）",
+  "category": "deser",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:InvokerTransformer|TemplatesImpl|JdbcRowSetImpl|CommonsCollections\\d|InstantiateTransformer)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMDI-001",
+  "name": "命令注入：参数值后接管道/分号执行",
+  "category": "cmdi",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)[?&][^=&]*(?:cmd|exec|command|shell|run|exec_cmd)=[^&]*(?:\\|\\s*(?:whoami|id|cat|ls|nc|curl|wget|bash|sh)\\b|;\\s*(?:whoami|id|cat|ls|nc|curl|wget|bash|sh)\\b)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMDI-002",
+  "name": "命令注入：反引号执行 $(...) ",
+  "category": "cmdi",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)[?&][^=&]*(?:cmd|exec|command|shell|run)=[^&]*(?:`[^`]{1,40}`|\\$\\([^)]{1,60}\\))",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMDI-003",
+  "name": "WebShell 常见函数出现在参数中",
+  "category": "cmdi",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)[?&][^=&]*(?:cmd|exec|command|shell|run|code)=[^&]*(?:eval|assert|system|passthru|shell_exec|base64_decode|popen)\\s*\\(",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-005",
+  "name": "漏扫/爆破工具 UA（nikto/nuclei/wpscan/ffuf 等）",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 4,
+  "pattern": "(?i)(?:nikto|nuclei|wpscan|acunetix|nessus|openvas|masscan|zgrab|nmap|dirbuster|gobuster|ffuf|wfuzz|whatweb|jaeles|xray|awvs|appscan|w3af|hydra|burpsuite|golismero|zaproxy|feroxbuster)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-006",
+  "name": "Python/Go 自动化脚本 UA（python-httpx/aiohttp/okhttp）",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 2,
+  "pattern": "(?i)^(?:python-httpx|aiohttp|httpx|scrapy|node-fetch|axios|okhttp|dart|curl/8|postmanruntime)\\b",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-013",
+  "name": "SSH 私钥 / authorized_keys 探测",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/(?:id_rsa|id_dsa|id_ecdsa|id_ed25519|authorized_keys|\\.ssh/)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-014",
+  "name": "IIS / Apache 敏感配置（web.config、.htpasswd）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/(?:web\\.config|\\.htaccess|\\.htpasswd|\\.user\\.ini)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-015",
+  "name": "调试/监控端点探测（server-status、debug、console）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)/(?:server-status|server-info|debug(?:\\.php)?|console|_debug|trace\\.axd)\\b",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-016",
+  "name": "备份/源码泄露文件后缀（.sql/.bak/.old/.swp/.tar.gz）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)\\.(?:sql|bak|old|orig|swp|swo|tar\\.gz|tgz|7z|rar)$",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-017",
+  "name": "环境/凭据文件（.env、.aws、.docker、.kube）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/(?:\\.env(?:\\.\\w+)?|\\.aws/credentials|\\.docker/config\\.json|\\.kube/config|\\.npmrc|\\.pypirc)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-018",
+  "name": "Docker/K8s 暴露接口（/v1.24/containers、/api/v1/secrets）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/(?:v1\\.\\d+/containers/json|api/v1/(?:secrets|namespaces/[^/]+/secrets)|containers/json)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CVE-2021-26855",
+  "name": "Exchange ProxyLogon SSRF（CVE-2021-26855）",
+  "category": "cve",
+  "target": "headers",
+  "severity": 5,
+  "pattern": "(?i)x-rps-cat|x-anonresource-backend|/ecp/[^?]*\\?.*x-rps-cat",
+  "action": "block",
+  "cve": "CVE-2021-26855"
+ },
+ {
+  "rule_id": "CVE-2021-3129",
+  "name": "Laravel Ignition 远程代码执行（CVE-2021-3129）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)_ignition/execute-solution",
+  "action": "block",
+  "cve": "CVE-2021-3129"
+ },
+ {
+  "rule_id": "CVE-2020-25213",
+  "name": "WordPress File Manager 任意文件上传（CVE-2020-25213）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/wp-content/plugins/wp-file-manager/lib/php/connector(?:\\.min)?\\.php",
+  "action": "block",
+  "cve": "CVE-2020-25213"
+ },
+ {
+  "rule_id": "CVE-2022-42889",
+  "name": "Text4Shell（CVE-2022-42889）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\s*(?:script|dns|url|file)\\s*:\\s*(?:javascript|http|https|ftp|ldap)",
+  "action": "block",
+  "cve": "CVE-2022-42889"
+ },
+ {
+  "rule_id": "CVE-2022-30190",
+  "name": "Follina MSDT（CVE-2022-30190）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)ms-msdt:",
+  "action": "block",
+  "cve": "CVE-2022-30190"
+ },
+ {
+  "rule_id": "CVE-2021-26084",
+  "name": "Confluence OGNL 注入（CVE-2021-26084）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/pages/(?:doenterpagevariablesaction|createpageentervariablesaction|doenterpagevariablesaction\\.action)",
+  "action": "block",
+  "cve": "CVE-2021-26084"
+ },
+ {
+  "rule_id": "CVE-2022-41040",
+  "name": "Exchange ProxyNotShell（CVE-2022-41040）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/autodiscover/autodiscover\\.json\\?[^#]*@",
+  "action": "block",
+  "cve": "CVE-2022-41040"
+ },
+ {
+  "rule_id": "CVE-2020-5902",
+  "name": "F5 BIG-IP tmsh 命令执行（CVE-2020-5902）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/tmui/.*(?:tmsh|hsqldb|\\.\\./)",
+  "action": "block",
+  "cve": "CVE-2020-5902"
+ },
+ {
+  "rule_id": "CVE-2019-19781",
+  "name": "Citrix ADC 路径穿越（CVE-2019-19781）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/(?:vpn/\\.\\./|vpns/|citrix\\.xml|netscaler/portal/scripts)",
+  "action": "block",
+  "cve": "CVE-2019-19781"
+ },
+ {
+  "rule_id": "CVE-2023-34362",
+  "name": "MOVEit Transfer SQL 注入（CVE-2023-34362）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/human2\\.aspx|/moveitisapi/moveitisapi|/guestaccess\\.aspx",
+  "action": "block",
+  "cve": "CVE-2023-34362"
+ },
+ {
+  "rule_id": "CVE-2024-23897",
+  "name": "Jenkins CLI 任意文件读取（CVE-2024-23897）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/cli\\?remoting|/jnlpJars/jenkins-cli\\.jar",
+  "action": "block",
+  "cve": "CVE-2024-23897"
+ },
+ {
+  "rule_id": "CVE-2024-27198",
+  "name": "TeamCity 认证绕过（CVE-2024-27198）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/app/rest/users/id:1/tokens|/admin/oauth/",
+  "action": "block",
+  "cve": "CVE-2024-27198"
+ },
+ {
+  "rule_id": "CVE-2024-1709",
+  "name": "ScreenConnect 认证绕过（CVE-2024-1709）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/(?:SetupWizard|AdminSetup)\\.aspx",
+  "action": "block",
+  "cve": "CVE-2024-1709"
+ },
+ {
+  "rule_id": "CVE-2017-5638",
+  "name": "Struts2 Content-Type OGNL（CVE-2017-5638）",
+  "category": "cve",
+  "target": "headers",
+  "severity": 5,
+  "pattern": "(?i)%\\{\\(#|\\$\\{\\(#",
+  "action": "block",
+  "cve": "CVE-2017-5638"
+ },
+ {
+  "rule_id": "CVE-2018-11776",
+  "name": "Struts2 命名空间 OGNL（CVE-2018-11776）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/\\$\\{[^}]{1,80}\\}\\.action",
+  "action": "block",
+  "cve": "CVE-2018-11776"
+ },
+ {
+  "rule_id": "CVE-2019-0232",
+  "name": "Tomcat CGI 命令注入（CVE-2019-0232）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/cgi-bin/.*\\.(?:bat|cmd)\\b",
+  "action": "block",
+  "cve": "CVE-2019-0232"
+ },
+ {
+  "rule_id": "CVE-2021-21972",
+  "name": "vSphere Client 任意文件上传（CVE-2021-21972）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/ui/vropspluginui/rest/services/uploadova",
+  "action": "block",
+  "cve": "CVE-2021-21972"
+ },
+ {
+  "rule_id": "CVE-2021-22005",
+  "name": "vCenter Analytics 任意文件上传（CVE-2021-22005）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/analytics/telemetry/ph/api/hyper/send",
+  "action": "block",
+  "cve": "CVE-2021-22005"
+ },
+ {
+  "rule_id": "CVE-2023-42793",
+  "name": "TeamCity RCE /RPC2（CVE-2023-42793）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)^/RPC2\\b",
+  "action": "block",
+  "cve": "CVE-2023-42793"
+ },
+ {
+  "rule_id": "CVE-2019-11510",
+  "name": "Pulse Secure 任意文件读取（CVE-2019-11510）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/dana-na/.*(?:\\.\\.|%2e%2e)",
+  "action": "block",
+  "cve": "CVE-2019-11510"
+ },
+ {
+  "rule_id": "CVE-2022-22947",
+  "name": "Spring Cloud Gateway SpEL 注入（CVE-2022-22947）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/actuator/gateway/routes",
+  "action": "block",
+  "cve": "CVE-2022-22947"
+ },
+ {
+  "rule_id": "CVE-2019-17558",
+  "name": "Apache Solr Velocity 模板注入（CVE-2019-17558）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/solr/.*(?:velocity|admin/file)",
+  "action": "block",
+  "cve": "CVE-2019-17558"
+ },
+ {
+  "rule_id": "CVE-2021-44228",
+  "name": "Log4Shell 路径/参数形式（CVE-2021-44228）",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\s*jndi\\s*:\\s*(?:ldap|rmi|dns|http|iiop|corba|nis)",
+  "action": "block",
+  "cve": "CVE-2021-44228"
+ },
+ {
+  "rule_id": "PROTO-005",
+  "name": "HTTP 方法穿越/空方法异常",
+  "category": "protocol",
+  "target": "method",
+  "severity": 4,
+  "pattern": "(?i)^(?:TRACK|DEBUG|CONNECT|PROPFIND|MKCOL|COPY|MOVE|LOCK|UNLOCK)$",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "PROTO-006",
+  "name": "超长路径（> 1024 字节）",
+  "category": "protocol",
+  "target": "url",
+  "severity": 2,
+  "pattern": "^.{1000,}",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-019",
+  "name": "常见 Webshell 文件名探测",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/(?:shell|cmd|webshell|c99|r57|b374k|wso|eval)\\.(?:php|jsp|asp|aspx|php\\d)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-020",
+  "name": "控制面板/数据库管理路径探测（phpmyadmin 等）",
+  "category": "sensitive",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)/(?:phpmyadmin|pma|adminer|myadmin|dbadmin|sqladmin|phpPgAdmin)\\b",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-005",
+  "name": "上传文件名含可执行后缀伪装（.php.jpg / .phtml）",
+  "category": "upload",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\.(?:php\\d?|phtml|phar|jsp|jspx|asp|aspx|ashx|cer|asa)\\.(?:jpg|jpeg|png|gif|bmp|txt|zip)$",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-006",
+  "name": "上传路径穿越（filename 带 ../）",
+  "category": "upload",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)filename[^&]*=(?:[^&]*)(?:\\.\\./|\\.\\.\\\\)",
+  "action": "block",
+  "cve": null
  }
 ]

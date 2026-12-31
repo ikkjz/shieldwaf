@@ -12,8 +12,8 @@ import (
 type certStore struct {
 	mu     sync.RWMutex
 	cfg    Config
-	files  map[string][2]string               // host(小写) -> [cert, key]
-	loaded map[string]*loadedCert              // "cert|key" -> 已加载证书
+	files  map[string][2]string   // host(小写) -> [cert, key]
+	loaded map[string]*loadedCert // "cert|key" -> 已加载证书
 }
 
 type loadedCert struct {

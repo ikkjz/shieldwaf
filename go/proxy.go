@@ -36,6 +36,11 @@ type Server struct {
 	loginRe  *regexp.Regexp
 	loginPat string
 
+	fp           *fpMap
+	mirror       *mirrorState
+	fed          *fedState
+	lastRulepack time.Time
+
 	adminToken string
 	shutdown   func()
 }
@@ -43,7 +48,7 @@ type Server struct {
 func NewServer(cfg Config, st *Store) *Server {
 	s := &Server{cfg: cfg, store: st, limit: NewRateLimiter(), pow: NewPowManager(), startT: time.Now(),
 		stats: map[string]int64{"requests": 0, "blocked": 0, "cc": 0, "banned": 0, "errors": 0, "observe": 0, "challenge": 0},
-		certs: newCertStore(cfg)}
+		certs: newCertStore(cfg), fp: newFpMap(), mirror: newMirrorState(), fed: newFedState()}
 	if cfg.GeoFile != "" {
 		g := NewGeoDB()
 		if _, err := g.LoadFile(cfg.GeoFile); err == nil {
@@ -74,6 +79,9 @@ func (s *Server) StatsSnapshot() map[string]int64 {
 func (s *Server) ban(ip string, minutes int, reason, by string) {
 	s.store.Ban(ip, minutes, reason, by)
 	s.bump("banned")
+	if by != "federation" {
+		s.federateBan(ip, minutes, reason, by)
+	}
 }
 
 // clientIP 取客户端 IP；默认不采信 X-Forwarded-For（防止伪造绕过封禁）。
@@ -195,6 +203,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 0.2) TLS 指纹黑名单（JA3/JA4，HTTPS 连接才有）
+	fp := s.fingerprintFor(r)
+	if fp != nil && s.tlsFPBlocked(fp) {
+		s.bump("blocked")
+		eid := s.record(ip, host, r, "TLSFP", "tlsfp", "block", 403, ua, "TLS 指纹命中黑名单 ja3="+fp.JA3+" ja4="+fp.JA4)
+		s.block(w, r, 403, "TLSFP", "TLS 指纹被拦截", eid)
+		return
+	}
+
+	// 0.3) 蜜罐路径：直接封禁
+	if honeypotPathHit(s.store, r.URL.Path) {
+		minutes := s.store.SettingInt("honeypot_ban_minutes", 1440)
+		s.ban(ip, minutes, "蜜罐路径 "+r.URL.Path, "honeypot")
+		s.bump("blocked")
+		eid := s.record(ip, host, r, "HONEYPOT", "honeypot", "ban", 403, ua, "蜜罐路径 "+r.URL.Path)
+		s.block(w, r, 403, "HONEYPOT", "蜜罐路径，已封禁", eid)
+		return
+	}
+
 	// 0.5) 地域拦截
 	if blocked, cc := geoBlocked(s.store, s.geo, ip); blocked {
 		s.bump("blocked")
@@ -279,18 +306,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.TransferEncoding = nil
 	}
 
+	// 3.5) 蜜饵凭据：登录请求里用了诱饵用户名 → 直接封禁
+	if user := honeypotCredHit(s.store, body); user != "" {
+		minutes := s.store.SettingInt("honeypot_ban_minutes", 1440)
+		s.ban(ip, minutes, "蜜饵凭据 "+user, "honeypot")
+		s.bump("blocked")
+		eid := s.record(ip, host, r, "HONEYPOT", "honeypot", "ban", 403, ua, "蜜饵凭据 "+user)
+		s.block(w, r, 403, "HONEYPOT", "蜜饵凭据，已封禁", eid)
+		return
+	}
+
 	// 4) 规则引擎
 	hdrs := make(map[string]string, len(r.Header))
 	for k, v := range r.Header {
 		hdrs[strings.ToLower(k)] = strings.Join(v, ", ")
 	}
 	verdict := InspectRequest(s.store, Req{Method: r.Method, Path: r.URL.Path, Query: r.URL.RawQuery,
-		Headers: hdrs, Body: body, IP: ip, Host: host})
+		Headers: hdrs, Body: body, IP: ip, Host: host, TLS: fpText(fp)})
 
 	if verdict.Action == "block" {
 		if mode == "observe" {
 			s.bump("observe")
 			s.record(ip, host, r, verdict.RuleID, verdict.Category, "observe", 0, ua, verdict.Name+"（观察模式，未拦截）")
+			s.mirrorMaybe(r, body, ip, host)
 			s.forward(w, r, false)
 			return
 		}
@@ -302,7 +340,37 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if verdict.Action == "log" {
 		s.record(ip, host, r, verdict.RuleID, verdict.Category, "log", 0, ua, verdict.Name)
 	}
+	s.mirrorMaybe(r, body, ip, host)
 	s.forward(w, r, false)
+}
+
+// fingerprintFor 取本连接的 TLS 指纹（HTTP 连接返回 nil）。
+func (s *Server) fingerprintFor(r *http.Request) *tlsFingerprint {
+	if r.TLS == nil || s.fp == nil {
+		return nil
+	}
+	return s.fp.get(r.RemoteAddr)
+}
+
+func fpText(fp *tlsFingerprint) string {
+	if fp == nil {
+		return ""
+	}
+	return "ja3=" + fp.JA3 + " ja4=" + fp.JA4
+}
+
+// tlsFPBlocked 检查 TLS 指纹是否命中黑名单（tls_fp_block：JA3 md5 或 JA4 前缀，逗号分隔）。
+func (s *Server) tlsFPBlocked(fp *tlsFingerprint) bool {
+	if !s.store.SettingBool("tls_fp_enabled", false) || fp == nil {
+		return false
+	}
+	for _, item := range splitList(s.store.Setting("tls_fp_block")) {
+		item = strings.ToLower(item)
+		if strings.HasPrefix(fp.JA3, item) || strings.HasPrefix(strings.ToLower(fp.JA4), item) {
+			return true
+		}
+	}
+	return false
 }
 
 // block 统一拦截输出（HTML 或 JSON）。
@@ -368,7 +436,7 @@ func (s *Server) buildProxy(useTLS bool) *httputil.ReverseProxy {
 		ResponseHeaderTimeout: cfg.UpstreamTimeout,
 		DisableCompression:    true,
 		TLSClientConfig:       &tls.Config{InsecureSkipVerify: true},
-		DialContext: (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+		DialContext:           (&net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
 	}
 	return &httputil.ReverseProxy{
 		Transport: tr,

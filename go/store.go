@@ -84,7 +84,7 @@ type Store struct {
 	builtin   []Rule
 	custom    []Rule
 	overrides map[string]override
-	rules     []Rule        // 生效规则（内置 + 自定义，已套用覆盖）
+	rules     []Rule // 生效规则（内置 + 自定义，已套用覆盖）
 	compiled  []compiledRule
 
 	bans      map[string]*Ban
@@ -94,7 +94,8 @@ type Store struct {
 	whitelist []Whitelist
 	nextWLID  int
 
-	sites map[string]string
+	sites       map[string]string
+	eventWrites int
 }
 
 // NewStore 读取数据目录（不存在则创建并写入默认值）。
@@ -222,12 +223,31 @@ func (s *Store) AddEvent(e Event) Event {
 		s.events = s.events[len(s.events)-maxEventsInMemory:]
 	}
 	if line, err := json.Marshal(e); err == nil {
-		if f, err := os.OpenFile(s.path("events.jsonl"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
+		path := s.path("events.jsonl")
+		if f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600); err == nil {
 			f.Write(append(line, '\n'))
 			f.Close()
 		}
+		// 日志轮转：每 256 条检查一次大小，超过上限就转成 events.jsonl.1（只保留 1 份历史）
+		s.eventWrites++
+		if s.eventWrites%256 == 0 {
+			if st, err := os.Stat(path); err == nil && st.Size() > eventLogMaxBytes() {
+				_ = os.Remove(path + ".1")
+				_ = os.Rename(path, path+".1")
+			}
+		}
 	}
 	return e
+}
+
+// eventLogMaxBytes 事件日志单文件上限（默认 50MB，可用 SHIELDWAF_EVENT_LOG_MAX_MB 覆盖）。
+func eventLogMaxBytes() int64 {
+	if v := strings.TrimSpace(os.Getenv("SHIELDWAF_EVENT_LOG_MAX_MB")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			return int64(n) * 1024 * 1024
+		}
+	}
+	return 50 * 1024 * 1024
 }
 
 type EventFilter struct {
@@ -592,7 +612,7 @@ func (s *Store) DeleteRule(id string) bool {
 
 func validTarget(t string) bool {
 	switch t {
-	case "url", "path", "query", "body", "ua", "headers", "cookie", "method":
+	case "url", "path", "query", "body", "ua", "headers", "cookie", "method", "tls":
 		return true
 	}
 	return false

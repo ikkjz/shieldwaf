@@ -39,7 +39,7 @@ jobs:
 
       - name: Build (native)
         working-directory: go
-        run: go build -trimpath -ldflags "-s -w -buildid= -X main.Version=2.0.0" -o ../dist/shieldwafd .
+        run: go build -trimpath -ldflags "-s -w -buildid= -X main.Version=2.1.0" -o ../dist/shieldwafd .
 
       - name: Shell syntax
         if: runner.os == 'Linux'
