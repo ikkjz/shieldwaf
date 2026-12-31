@@ -33,6 +33,14 @@ os.environ.update({
 })
 sys.path.insert(0, str(ROOT))
 
+# Windows 控制台默认 cp1252，直接 print 中文会 UnicodeEncodeError；统一把输出流切成 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except Exception:
+        pass
+
+
 from app import config, nginx_scan, store  # noqa: E402
 from app.daemon import Daemon  # noqa: E402
 
