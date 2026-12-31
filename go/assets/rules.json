@@ -1,0 +1,972 @@
+[
+ {
+  "rule_id": "SQLI-001",
+  "name": "UNION SELECT 联合查询注入",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\bunion\\s+(?:all\\s+)?select\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-002",
+  "name": "布尔盲注（and/or 恒等式）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)[\\w'\\\"\\)\\s](?:or|and)\\s+['\\\"]?\\d+['\\\"]?\\s*=\\s*['\\\"]?\\d+",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-003",
+  "name": "时间盲注（sleep/benchmark/pg_sleep）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:sleep|benchmark|pg_sleep|waitfor\\s+delay)\\s*\\(\\s*\\d+",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-004",
+  "name": "information_schema 探测",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\binformation_schema\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-005",
+  "name": "堆叠查询（分号后接写操作）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i);\\s*(?:drop|delete|insert|update|truncate|alter|create)\\s+",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-006",
+  "name": "load_file / into outfile 读写文件",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:load_file|into\\s+(?:out|dump)file)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-007",
+  "name": "数据库版本/用户枚举函数",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:@@version|@@datadir|@@hostname|\\b(?:version|user|database|current_user)\\s*\\(\\s*\\))",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-008",
+  "name": "引号闭合 + 注释符",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?:'|\\\"|%27|%22)\\s*(?:--|#|/\\*)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-009",
+  "name": "exists 子查询注入",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:and|or)\\s+(?:not\\s+)?exists\\s*\\(\\s*select\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-010",
+  "name": "order by / group by 注入探测",
+  "category": "sqli",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)\\b(?:order|group)\\s+by\\s+(?:\\d{1,3}\\s*,?\\s*)+--",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-011",
+  "name": "报错注入（extractvalue/updatexml）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:extractvalue|updatexml)\\s*\\(",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-012",
+  "name": "聚合/编码函数注入（concat/group_concat/char）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\bselect\\s+(?:concat|group_concat|count|char|hex|ascii|md5)\\s*\\(",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-013",
+  "name": "显式类型转换注入（cast/convert）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:convert\\s*\\(\\s*int\\s*,|cast\\s*\\([^)]*\\bas\\s+(?:int|char|varchar)\\b)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-014",
+  "name": "Oracle/DB2 危险系统包",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:xmltype|utl_inaddr|dbms_pipe|dbms_lock)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-015",
+  "name": "LIKE/REGEXP 盲注探测",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)['\\\"]\\s*(?:or|and)\\s+['\\\"]?\\w+['\\\"]?\\s*(?:like|regexp|rlike)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-016",
+  "name": "char() 字符拼接绕过",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\bchar\\s*\\(\\s*\\d{2,3}(?:\\s*,\\s*\\d{2,3}){2,}\\s*\\)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-017",
+  "name": "系统库探测（mysql.user / performance_schema）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:mysql\\.user|performance_schema|sys\\.(?:user|schema))\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SQLI-018",
+  "name": "十六进制/N 前缀绕过字符串",
+  "category": "sqli",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)\\b(?:0x[0-9a-f]{8,}|(?:n|b)'(?:'|[^'])*')\\s*(?:union|and|or)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-001",
+  "name": "<script> 标签",
+  "category": "xss",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)<\\s*script\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-002",
+  "name": "事件处理器注入（onerror/onload…）",
+  "category": "xss",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)<[^>]*\\bon(?:error|load|click|mouseover|focus|blur|submit|change|input|toggle)\\s*=",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-003",
+  "name": "javascript:/vbscript: 伪协议",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:java|vb)script\\s*:",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-004",
+  "name": "危险标签（iframe/object/embed/svg）",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)<\\s*(?:iframe|object|embed|svg|math|form)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-005",
+  "name": "DOM 敏感调用（document.cookie/eval/alert）",
+  "category": "xss",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)(?:document\\.(?:cookie|domain|location)|window\\.location|eval\\s*\\(|alert\\s*\\(|prompt\\s*\\()",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-006",
+  "name": "data:text/html 载荷",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)data\\s*:\\s*text/html",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-007",
+  "name": "CSS expression 注入",
+  "category": "xss",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)expression\\s*\\(\\s*[^)]*\\)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-008",
+  "name": "onerror 属性载荷",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\bonerror\\s*=\\s*['\\\"]?[^'\\\"\\s>]+",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-009",
+  "name": "全量 on* 事件属性",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)<[^>]*\\bon(?:mouse|pointer|touch|key|drag|animation|transition|wheel|contextmenu)\\w*\\s*=",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-010",
+  "name": "meta refresh / base 标签注入",
+  "category": "xss",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)<\\s*(?:meta\\s+http-equiv|base\\s+href)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-011",
+  "name": "img/iframe src 伪协议载荷",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)<\\s*(?:img|iframe|embed|object)\\b[^>]*\\b(?:src|data)\\s*=\\s*['\\\"]?\\s*(?:javascript|data)\\s*:",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-012",
+  "name": "DOM 跳转赋值（location= / assign / replace）",
+  "category": "xss",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)(?:window\\.|document\\.|top\\.)?location\\s*(?:=|\\.assign\\s*\\(|\\.replace\\s*\\()",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-013",
+  "name": "SVG animate 载荷",
+  "category": "xss",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)<\\s*(?:animate|set)\\b[^>]*\\battributeName\\s*=\\s*['\\\"]?\\s*(?:href|xlink:href|on\\w+)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "XSS-014",
+  "name": "CSS 注入（url(javascript:)）",
+  "category": "xss",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)url\\s*\\(\\s*['\\\"]?\\s*javascript\\s*:",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-001",
+  "name": "PHP 危险函数直接调用",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:system|shell_exec|passthru|exec|popen|proc_open|pcntl_exec)\\s*\\(\\s*[\\$'\\\"]",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-002",
+  "name": "Shell 元字符 + 系统命令",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)(?:;|\\||&&|\\|\\||\\$\\(|`)\\s*(?:cat|ls|id|whoami|uname|curl|wget|nc|ncat|bash|sh|python[23]?|perl|rm|chmod|echo)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-003",
+  "name": "Log4j JNDI 注入（CVE-2021-44228）",
+  "category": "rce",
+  "target": "headers",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\s*jndi\\s*:",
+  "action": "block",
+  "cve": "CVE-2021-44228"
+ },
+ {
+  "rule_id": "RCE-004",
+  "name": "bash -c / sh -c 包装执行",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:ba|z|k)?sh\\s+-[a-z]*c\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-005",
+  "name": "${IFS} 绕过空格",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\$\\{?IFS\\}?",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-006",
+  "name": "WebShell 载荷（eval/assert/base64_decode 组合）",
+  "category": "rce",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)<\\?php\\b.*\\b(?:eval|assert|system|shell_exec|passthru|base64_decode|str_rot13)\\s*\\(",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-007",
+  "name": "OGNL/SpEL 表达式注入",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:%\\{|\\$\\{|#\\{)[^}]*?(?:Runtime|getRuntime|ProcessBuilder|exec|new\\s+java)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-008",
+  "name": "PHP 过滤链 payload（php://filter）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)php://filter/(?:.*)resource=",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-009",
+  "name": "危险函数 + 命令参数",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:exec|system|passthru|shell_exec|popen)\\s*\\(\\s*['\\\"](?:ls|id|whoami|cat|uname|wget|curl|bash|sh)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-010",
+  "name": "反弹 Shell（nc -e / /dev/tcp）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:nc|ncat)\\b[^\\n]{0,40}\\s-e\\b|/dev/tcp/|bash\\s+-i\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-011",
+  "name": "下载并管道执行（curl|wget ... | sh）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:wget|curl)\\b[^\\n]{0,120}\\|\\s*(?:ba|z|k)?sh\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-012",
+  "name": "python/perl/ruby -e 代码执行",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:python[23]?|perl|ruby)\\s+-[a-z]*e\\s+['\\\"]",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-013",
+  "name": "JNDI 协议注入（rmi://ldap://）",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:rmi|ldap|ldaps|iiop)://[^\\s]+",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-014",
+  "name": "base64 长串 + 管道 shell",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)(?:echo|base64\\s+-d)\\s+[A-Za-z0-9+/=]{24,}\\s*\\|\\s*(?:ba)?se?64|base64\\s+-d\\s*\\|\\s*(?:ba|z|k)?sh",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-015",
+  "name": "Windows 命令执行（cmd /c, powershell -enc）",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:cmd(?:\\.exe)?\\s*/c\\b|powershell(?:\\.exe)?\\b[^\\n]{0,40}-(?:enc|encodedcommand|-e)\\b)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-016",
+  "name": "Java 运行时调用（Runtime.exec / ProcessBuilder）",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:Runtime\\s*\\.\\s*getRuntime\\s*\\(\\s*\\)\\s*\\.\\s*exec|ProcessBuilder)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-017",
+  "name": "PHP 超全局变量进入执行函数",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\b(?:system|exec|shell_exec|passthru|assert|eval)\\s*\\(\\s*\\$_",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-018",
+  "name": "模板注入（SSTI：{{7*7}} / ${7*7}）",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:\\{\\{\\s*(?:7\\*7|config|self\\.|request\\.)|\\$\\{\\s*(?:7\\*7|config)\\b)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-019",
+  "name": "JSP 脚本片段执行",
+  "category": "rce",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)<%\\s*(?:runtime|eval|exec|processbuilder|response\\s*\\.\\s*writer)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-020",
+  "name": "PHP 代码注入（<?php 开头）",
+  "category": "rce",
+  "target": "body",
+  "severity": 4,
+  "pattern": "(?i)<\\?php\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "RCE-021",
+  "name": "chr()/ord() 拼接执行",
+  "category": "rce",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)\\b(?:chr|ord|hex2bin|pack)\\s*\\([^)]{0,120}\\)\\s*\\.",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-001",
+  "name": "目录穿越（../）",
+  "category": "traversal",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?:^|[/\\\\=])\\.\\.[/\\\\]",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-002",
+  "name": "读取 /etc/passwd 等系统文件",
+  "category": "traversal",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/etc/(?:passwd|shadow|group|hosts)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-003",
+  "name": "PHP 包装器 / 文件协议",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:php://(?:input|filter|data)|expect://|zip://|phar://|file:///)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-004",
+  "name": "Windows 系统文件访问",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:win\\.ini|boot\\.ini|system32[/\\\\])",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-005",
+  "name": "参数型文件包含（file=/path）",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)[?&](?:file|path|page|include|doc|template|lang|load|module|dir)=[^&]*(?:\\.\\.|/etc/|/proc/|php://|file://)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-006",
+  "name": "读取 /proc 内存与进程信息",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/proc/(?:self|1|\\d+)/(?:environ|cmdline|fd|maps|mem)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-007",
+  "name": "SSH / 凭据文件探测",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)(?:\\.ssh/|id_rsa|authorized_keys|\\.bash_history)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "TRAV-008",
+  "name": "file:// 读取系统路径",
+  "category": "traversal",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)file:///(?:etc|proc|var|root|home)/",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-001",
+  "name": ".env / .git / .svn 敏感文件探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:\\.env(?:\\.[\\w.-]+)?|\\.git/(?:config|HEAD)|\\.svn/|\\.hg/)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-002",
+  "name": "配置文件 / 备份文件下载探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:wp-config|config|database|db|web)\\.(?:php|inc|conf)\\.(?:bak|old|swp|orig|txt|zip|tar|gz)$",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-003",
+  "name": "常见备份/压缩包探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 3,
+  "pattern": "(?i)/(?:backup|bak|www|web|site|db|data|dump)\\.(?:zip|tar\\.gz|tgz|rar|sql|7z)$",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-004",
+  "name": "phpinfo / .DS_Store / web.xml 探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 3,
+  "pattern": "(?i)/(?:phpinfo\\.php|\\.DS_Store|WEB-INF/web\\.xml|META-INF/|\\.htaccess|\\.htpasswd)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-005",
+  "name": "数据库管理入口探测（phpmyadmin/adminer）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 3,
+  "pattern": "(?i)/(?:phpmyadmin|pma|adminer(?:\\.php)?|myadmin)(?:/|$)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-006",
+  "name": "版本库目录探测（.git/.svn/.hg）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:\\.git|\\.svn|\\.hg|\\.bzr)(?:/|$)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-007",
+  "name": "Java 运维端点探测（actuator/jolokia/heapdump）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:actuator|jolokia|heapdump|nacos|druid)(?:/|$|\\.)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-008",
+  "name": "路由器/设备漏洞入口（HNAP1/GponForm）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:HNAP1|tmUnblock|GponForm|remote/management|setup\\.cgi|boaform)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-009",
+  "name": "Tomcat / JBoss 管理台探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:manager/html|jmx-console|invoker/|web-console|host-manager)(?:/|$)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-010",
+  "name": "Apache 状态页探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 3,
+  "pattern": "(?i)/(?:server-status|server-info)(?:/|$)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-011",
+  "name": "云凭据目录探测（.aws/.kube/.docker）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/(?:\\.aws/credentials|\\.kube/config|\\.docker/config\\.json|\\.npmrc|\\.netrc)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SENS-012",
+  "name": "SQL 备份/导出文件探测",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 3,
+  "pattern": "(?i)/(?:\\w+\\.)?(?:dump|backup|data|db|export)\\.sql(?:\\.gz)?$",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-001",
+  "name": "常见漏扫工具 UA",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:sqlmap|nikto|nmap|masscan|dirbuster|gobuster|wfuzz|ffuf|acunetix|nessus|openvas|w3af|nuclei|zmeu|zgrab)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-002",
+  "name": "命令行 HTTP 客户端 UA（curl/wget/python-requests）",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 2,
+  "pattern": "(?i)^(?:curl|wget|python-requests|python-urllib|go-http-client|libwww-perl|java/\\d|httpclient|okhttp)\\b",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-003",
+  "name": "Web 指纹/漏洞扫描 UA（whatweb/wpscan/goby）",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 4,
+  "pattern": "(?i)\\b(?:whatweb|wpscan|goby|censys|shodan|jaeles|skipfish|htcap)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "SCAN-004",
+  "name": "畸形 UA（空字节/穿越/脚本）",
+  "category": "scanner",
+  "target": "ua",
+  "severity": 3,
+  "pattern": "(?i)(?:\\x00|\\.\\./|<\\s*script)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "PROTO-001",
+  "name": "TRACE / TRACK 方法",
+  "category": "protocol",
+  "target": "method",
+  "severity": 3,
+  "pattern": "(?i)\\b(?:TRACE|TRACK|PROPFIND|DEBUG)\\b",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "PROTO-002",
+  "name": "空字节注入（%00）",
+  "category": "protocol",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?:%00|\\\\x00|%2500)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "PROTO-003",
+  "name": "超大 Content-Length 头（缓冲区攻击）",
+  "category": "protocol",
+  "target": "headers",
+  "severity": 3,
+  "pattern": "(?i)content-length\\s*:\\s*\\d{10,}",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "PROTO-004",
+  "name": "畸形 Host 头（空字节/换行/穿越）",
+  "category": "protocol",
+  "target": "headers",
+  "severity": 4,
+  "pattern": "(?i)host:\\s*[^\\r\\n]*(?:\\.\\.|%0d|%0a|\\x00)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-001",
+  "name": "上传 PHP 可执行文件（multipart filename=.php）",
+  "category": "upload",
+  "target": "body",
+  "severity": 4,
+  "pattern": "(?i)filename\\s*=\\s*[\\\"']?[^\\\"';]*\\.(?:php\\d?|phtml|phar|pht|jsp|asp|aspx|ashx|cer|cmd)[\\\"']?",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-002",
+  "name": "上传路径穿越（filename=../..）",
+  "category": "upload",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)filename\\s*=\\s*[\\\"'][^\\\"']*(?:\\.\\./|\\.\\.\\\\)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-003",
+  "name": "文件名分号截断（x.php;.jpg）",
+  "category": "upload",
+  "target": "body",
+  "severity": 4,
+  "pattern": "(?i)filename\\s*=\\s*[\\\"'][^\\\"']*\\.(?:php\\d?|phtml|jsp|asp|aspx)\\s*;",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "UP-004",
+  "name": "双扩展名上传（x.php.jpg）",
+  "category": "upload",
+  "target": "body",
+  "severity": 4,
+  "pattern": "(?i)filename\\s*=\\s*[\\\"'][^\\\"']*\\.(?:php\\d?|phtml|phar|jsp|asp|aspx)\\.[a-z0-9]{2,4}[\\\"']",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CVE-2024-4577",
+  "name": "PHP-CGI Windows 参数注入（CVE-2024-4577）",
+  "category": "sqli",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)%ADd\\+allow_url_include\\s*=\\s*1|%ADauto_prepend_file\\s*=",
+  "action": "block",
+  "cve": "CVE-2024-4577"
+ },
+ {
+  "rule_id": "CVE-2022-22965",
+  "name": "Spring4Shell 类注入（CVE-2022-22965）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)class\\.module\\.classLoader\\.resources\\.context\\.parent\\.pipeline\\.first\\b",
+  "action": "block",
+  "cve": "CVE-2022-22965"
+ },
+ {
+  "rule_id": "CVE-2021-41773",
+  "name": "Apache 路径穿越（CVE-2021-41773）",
+  "category": "traversal",
+  "target": "path",
+  "severity": 5,
+  "pattern": "(?i)/cgi-bin/\\.%2e/",
+  "action": "block",
+  "cve": "CVE-2021-41773"
+ },
+ {
+  "rule_id": "CVE-2014-6271",
+  "name": "ShellShock Bash 环境变量注入（CVE-2014-6271）",
+  "category": "rce",
+  "target": "headers",
+  "severity": 5,
+  "pattern": "\\(\\)\\s*\\{\\s*:;\\s*\\}\\s*;",
+  "action": "block",
+  "cve": "CVE-2014-6271"
+ },
+ {
+  "rule_id": "CVE-2021-44228",
+  "name": "Log4Shell ${jndi:} 载荷（CVE-2021-44228）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\s*(?:jndi|lower|upper|env|sys|ctx|main)\\s*:",
+  "action": "block",
+  "cve": "CVE-2021-44228"
+ },
+ {
+  "rule_id": "CVE-2022-26134",
+  "name": "Confluence OGNL 注入（CVE-2022-26134）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/%24%7b[^/]*%7d/|%24%7b\\(#a%3d",
+  "action": "block",
+  "cve": "CVE-2022-26134"
+ },
+ {
+  "rule_id": "CVE-2022-1388",
+  "name": "F5 iControl REST 未授权（CVE-2022-1388）",
+  "category": "rce",
+  "target": "path",
+  "severity": 5,
+  "pattern": "(?i)/mgmt/tm/util/bash",
+  "action": "block",
+  "cve": "CVE-2022-1388"
+ },
+ {
+  "rule_id": "CVE-2021-34473",
+  "name": "Exchange ProxyShell 探测（CVE-2021-34473）",
+  "category": "rce",
+  "target": "path",
+  "severity": 5,
+  "pattern": "(?i)/autodiscover/autodiscover\\.json",
+  "action": "block",
+  "cve": "CVE-2021-34473"
+ },
+ {
+  "rule_id": "CVE-2020-14882",
+  "name": "WebLogic 控制台未授权（CVE-2020-14882）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/console/(?:images/|css/).*console\\.portal|/wls-wsat/",
+  "action": "block",
+  "cve": "CVE-2020-14882"
+ },
+ {
+  "rule_id": "CVE-2022-40684",
+  "name": "FortiOS 认证绕过（CVE-2022-40684）",
+  "category": "protocol",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\?admin=-1|forwarded=[^\\s]*for=.*127\\.0\\.0\\.1",
+  "action": "block",
+  "cve": "CVE-2022-40684"
+ },
+ {
+  "rule_id": "CVE-2023-22515",
+  "name": "Confluence 权限提升探测（CVE-2023-22515）",
+  "category": "sensitive",
+  "target": "path",
+  "severity": 4,
+  "pattern": "(?i)/server-info\\.action",
+  "action": "block",
+  "cve": "CVE-2023-22515"
+ },
+ {
+  "rule_id": "CVE-2024-3400",
+  "name": "PAN-OS 命令注入（CVE-2024-3400）",
+  "category": "rce",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/global-protect/(?:login|portal)\\.esp",
+  "action": "block",
+  "cve": "CVE-2024-3400"
+ }
+]

@@ -23,34 +23,19 @@ def _sw_home() -> str:
     env = os.environ.get("SHIELDWAF_HOME")
     if env:
         return env
-    if os.path.isdir("/www/server/shieldwaf/app"):
+    if os.path.isfile("/www/server/shieldwaf/shieldwafd") or os.path.isdir("/www/server/shieldwaf/data"):
         return "/www/server/shieldwaf"
     return PLUGIN_DIR
 
 
-def _cfg():
-    home = _sw_home()
-    if home not in sys.path:
-        sys.path.insert(0, home)
-    try:
-        from app import config as swconfig  # type: ignore
-        return swconfig
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def _admin_base() -> str:
-    cfg = _cfg()
-    host = getattr(cfg, "ADMIN_HOST", None) or os.environ.get("SHIELDWAF_ADMIN_HOST") or "127.0.0.1"
-    port = getattr(cfg, "ADMIN_PORT", None) or int(os.environ.get("SHIELDWAF_ADMIN_PORT") or 8789)
+    host = os.environ.get("SHIELDWAF_ADMIN_HOST") or "127.0.0.1"
+    port = os.environ.get("SHIELDWAF_ADMIN_PORT") or "8789"
     return "http://%s:%s" % (host, port)
 
 
 def _token() -> str:
-    cfg = _cfg()
-    path = getattr(cfg, "TOKEN_FILE", None)
-    if path is None:
-        path = os.path.join(_sw_home(), "data", "token")
+    path = os.environ.get("SHIELDWAF_TOKEN_FILE") or os.path.join(_sw_home(), "data", "token")
     try:
         with open(str(path), "r", encoding="utf-8") as fh:
             return fh.read().strip()

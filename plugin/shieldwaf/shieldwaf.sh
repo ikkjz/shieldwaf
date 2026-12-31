@@ -1,24 +1,23 @@
 #!/bin/bash
-# ShieldWAF 命令行：shieldwaf <命令>，不带参数进入菜单。
+# ShieldWAF 命令行（v2.0：调用 Go 核心 shieldwafd）。shieldwaf <命令>，不带参数进入菜单。
 # 命令：start stop restart status takeover restore emergency logs
 set -u
 
 SW_HOME="${SHIELDWAF_HOME:-/www/server/shieldwaf}"
-PID_FILE="$SW_HOME/data/shieldwafd.pid"
-PY="$(command -v python3 || true)"
-cd "$SW_HOME" 2>/dev/null || true
+BIN="$SW_HOME/shieldwafd"
 export SHIELDWAF_HOME="$SW_HOME"
+cd "$SW_HOME" 2>/dev/null || true
 
-svc() {  # 优先 systemd，没有 systemctl 时退化为 pid 文件
+svc() {
   if [ -d /run/systemd/system ] && command -v systemctl >/dev/null 2>&1; then
     systemctl "$1" shieldwafd
     return $?
   fi
   case "$1" in
-    start)   nohup "$PY" -m app.cli run >> "$SW_HOME/logs/daemon.log" 2>&1 & echo "started pid $!" ;;
-    stop)    "$PY" -m app.cli stop >/dev/null 2>&1 || { [ -f "$PID_FILE" ] && kill "$(cat "$PID_FILE")" 2>/dev/null; } ;;
+    start)   nohup "$BIN" run >> "$SW_HOME/logs/daemon.log" 2>&1 & echo "started pid $!" ;;
+    stop)    "$BIN" stop >/dev/null 2>&1 || pkill -f "$BIN run" >/dev/null 2>&1 ;;
     restart) "$0" stop; sleep 1; "$0" start ;;
-    is-active) "$PY" -m app.cli status >/dev/null 2>&1 && echo active || { echo inactive; return 3; } ;;
+    is-active) "$BIN" status >/dev/null 2>&1 && echo active || { echo inactive; return 3; } ;;
   esac
 }
 
@@ -27,7 +26,7 @@ nginx_reload() {
 }
 
 takeover() {
-  "$PY" -m app.cli takeover || return 1
+  "$BIN" takeover || return 1
   nginx_reload
   svc start
   echo "[ShieldWAF] 已接管 80/443：Nginx 已改到回环端口，shieldwafd 正在对外服务"
@@ -35,7 +34,7 @@ takeover() {
 
 restore() {
   svc stop >/dev/null 2>&1 || true
-  "$PY" -m app.cli restore || return 1
+  "$BIN" restore || return 1
   nginx_reload
   echo "[ShieldWAF] 已还原 Nginx 直连端口（WAF 不再拦截流量）"
 }
@@ -44,7 +43,7 @@ case "${1:-menu}" in
   start)    svc start ;;
   stop)     svc stop ;;
   restart)  svc restart ;;
-  status)   "$PY" -m app.cli status ;;
+  status)   "$BIN" status ;;
   takeover) takeover ;;
   restore|emergency) restore ;;
   logs)     tail -n 200 "$SW_HOME/logs/daemon.log" 2>/dev/null ;;

@@ -5,39 +5,90 @@ on:
   pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: test-${{ matrix.os }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-go@v5
         with:
-          python-version: "3.12"
-      - name: Compile
-        run: python -m compileall -q app scripts tests plugin
-      - name: Unit tests (engine / whitelist / ratelimit / vhost)
-        run: python tests/test_units.py
-      - name: Install test-only deps (cryptography for SNI test certs)
-        run: python -m pip install --disable-pip-version-check cryptography
+          go-version: "stable"
+          cache-dependency-path: go/go.mod
 
-      - name: Integration tests (proxy / admin API / TLS SNI / plugin class)
-        run: python tests/test_proxy.py
-      - name: Build 宝塔 plugin zip
-        run: python scripts/build_plugin.py
+      - name: go vet
+        working-directory: go
+        run: go vet ./...
+
+      - name: go test
+        working-directory: go
+        run: go test -count=1 ./...
+
+      - name: go test -race (linux)
+        if: runner.os == 'Linux'
+        working-directory: go
+        run: go test -race -count=1 ./...
+
+      - name: Build (native)
+        working-directory: go
+        run: go build -trimpath -ldflags "-s -w -buildid= -X main.Version=2.0.0" -o ../dist/shieldwafd .
+
       - name: Shell syntax
         if: runner.os == 'Linux'
         run: |
           bash -n plugin/shieldwaf/install.sh
           bash -n plugin/shieldwaf/uninstall.sh
           bash -n plugin/shieldwaf/shieldwaf.sh
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'Linux'
+
+  package:
+    name: package-linux-binaries-and-plugin
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
         with:
-          name: shieldwaf-bt-plugin-zip
-          path: dist/shieldwaf-bt-plugin-*.zip
+          go-version: "stable"
+          cache-dependency-path: go/go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cross-compile (linux amd64 / arm64) & verify reproducible build
+        working-directory: go
+        run: |
+          VERSION="$(cat ../VERSION)"
+          for arch in amd64 arm64; do
+            for i in 1 2; do
+              GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+                -ldflags "-s -w -buildid= -X main.Version=${VERSION}" -o ../dist/shieldwafd-linux-$arch.$i .
+            done
+            cmp ../dist/shieldwafd-linux-$arch.1 ../dist/shieldwafd-linux-$arch.2
+            mv ../dist/shieldwafd-linux-$arch.1 ../dist/shieldwafd-linux-$arch
+            rm -f ../dist/shieldwafd-linux-$arch.2
+            echo "$arch reproducible OK"
+          done
+          cd ../dist && sha256sum shieldwafd-linux-* > SHA256SUMS
+
+      - name: Build 宝塔 plugin zip
+        run: python scripts/build_plugin.py
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shieldwaf-linux-binaries-and-plugin
+          path: |
+            dist/shieldwafd-linux-*
+            dist/SHA256SUMS
+            dist/shieldwaf-bt-plugin-*.zip
+
+      - name: Benchmarks (compile only, run quick)
+        working-directory: go
+        run: go test -run '^$' -bench BenchmarkInspectRequest$ -benchtime=1s ./...

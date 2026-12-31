@@ -1,0 +1,72 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "stable"
+          cache-dependency-path: go/go.mod
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Check tag matches VERSION
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          VER="$(cat VERSION)"
+          if [ "${TAG#v}" != "${VER}" ]; then
+            echo "tag ${TAG} != VERSION ${VER}"; exit 1
+          fi
+
+      - name: Test
+        working-directory: go
+        run: go test -count=1 ./...
+
+      - name: Cross-compile (reproducible)
+        working-directory: go
+        run: |
+          VERSION="$(cat ../VERSION)"
+          for arch in amd64 arm64; do
+            for i in 1 2; do
+              GOOS=linux GOARCH=$arch CGO_ENABLED=0 go build -trimpath -buildvcs=false \
+                -ldflags "-s -w -buildid= -X main.Version=${VERSION}" -o ../dist/shieldwafd-linux-$arch.$i .
+            done
+            cmp ../dist/shieldwafd-linux-$arch.1 ../dist/shieldwafd-linux-$arch.2
+            mv ../dist/shieldwafd-linux-$arch.1 ../dist/shieldwafd-linux-$arch
+            rm -f ../dist/shieldwafd-linux-$arch.2
+          done
+          cd ../dist
+          sha256sum shieldwafd-linux-* > SHA256SUMS
+          {
+            echo "ShieldWAF v${VERSION}"
+            echo "Go: $(go version)"
+            echo "Build: CGO_ENABLED=0 go build -trimpath -buildvcs=false -ldflags \"-s -w -buildid= -X main.Version=${VERSION}\""
+            cat SHA256SUMS
+          } > BUILD_INFO.txt
+
+      - name: Build 宝塔 plugin zip (amd64)
+        run: python scripts/build_plugin.py
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/shieldwafd-linux-amd64
+            dist/shieldwafd-linux-arm64
+            dist/SHA256SUMS
+            dist/BUILD_INFO.txt
+            dist/shieldwaf-bt-plugin-*.zip
+          generate_release_notes: true

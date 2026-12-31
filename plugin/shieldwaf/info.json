@@ -1,9 +1,9 @@
 {
   "name": "shieldwaf",
   "title": "ShieldWAF",
-  "versions": "1.0.0",
+  "versions": "2.0.0",
   "type": "security",
-  "ps": "ShieldWAF 网站防火墙：SQL 注入 / XSS / 命令执行 / 路径穿越 / 敏感文件 / 扫描器 UA 拦截，CC 限流、登录爆破封禁、自定义规则与 CVE 虚拟补丁，按站点「关闭 / 观察 / 拦截」三档模式，接管 80/443 后按域名回源 Nginx。纯 Python 标准库实现，无需编译。",
+  "ps": "ShieldWAF 网站防火墙（Go 核心 + 宝塔插件）：97 条规则覆盖 SQL 注入 / XSS / 命令执行 / 路径穿越 / 敏感文件 / 扫描器 / 协议异常 / 恶意上传与 12 条 CVE 虚拟补丁；CC 令牌桶限流、登录爆破封禁、PoW 挑战、GeoIP 地域拦截、响应侧敏感信息防泄漏、Ed25519 签名规则包、自定义规则与白名单、按站点 拦截/观察/关闭 三档模式，接管 80/443 并按 SNI 选证书回源 Nginx。单二进制、无需依赖。",
   "author": "ShieldWAF",
   "home": "https://github.com/ikkjz/shieldwaf",
   "icon": "icon.svg",

@@ -13,16 +13,16 @@ AIGC:
 ## 方式一：导入插件 zip（推荐）
 
 1. 宝塔面板 → **软件商店** → 右上角 **导入插件**（或「上传插件」）；
-2. 选择 `shieldwaf-bt-plugin-1.0.0.zip`，确认导入；
+2. 选择 `shieldwaf-bt-plugin-2.0.0-linux-amd64.zip`，确认导入；
 3. 面板会自动执行 `install.sh`：把程序装到 `/www/server/shieldwaf`，注册 systemd 服务 `shieldwafd`，并创建命令 `shieldwaf`；
 4. 安装完成后在左侧菜单/软件商店里打开 **ShieldWAF**。
 
-> 要求：Linux（Ubuntu/Debian/CentOS 均可），Python 3.7+（宝塔自带 Python 即可），Nginx 由宝塔管理。
+> 要求：Linux x86_64（Ubuntu/Debian/CentOS 均可）；zip 内自带 `shieldwafd`（linux-amd64 静态二进制，无依赖）；arm64 请换用 `shieldwafd-linux-arm64`；Nginx 由宝塔管理，插件壳用宝塔自带 Python。
 
 ## 方式二：命令行安装
 
 ```bash
-unzip shieldwaf-bt-plugin-1.0.0.zip -d /tmp
+unzip shieldwaf-bt-plugin-2.0.0-linux-amd64.zip -d /tmp
 sudo bash /tmp/shieldwaf/install.sh
 ```
 
@@ -59,8 +59,8 @@ shieldwaf emergency       # 还原直连
 
 | 路径 | 说明 |
 |---|---|
-| `/www/server/shieldwaf/app/` | 核心代码（纯标准库） |
-| `/www/server/shieldwaf/data/waf.db` | SQLite：规则、事件、封禁、设置、白名单 |
+| `/www/server/shieldwaf/shieldwafd` | Go 核心（单二进制，静态链接） |
+| `/www/server/shieldwaf/data/` | JSON/JSONL：settings、rules_custom、rules_overrides、bans、whitelist、sites、events.jsonl、rulepacks |
 | `/www/server/shieldwaf/data/token` | 管理 API token（0600） |
 | `/www/server/shieldwaf/logs/` | 守护进程日志 |
 | `/etc/systemd/system/shieldwafd.service` | systemd 服务 |
