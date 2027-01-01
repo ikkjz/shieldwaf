@@ -57,8 +57,11 @@ jobs:
             cat SHA256SUMS
           } > BUILD_INFO.txt
 
-      - name: Build 宝塔 plugin zip (amd64)
-        run: python scripts/build_plugin.py
+      - name: Build 宝塔 plugin zip (amd64 / arm64)
+        run: |
+          for arch in amd64 arm64; do
+            SHIELDWAF_ARCH=$arch python scripts/build_plugin.py
+          done
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2

@@ -1,0 +1,125 @@
+{
+  "library": "url-param-exemptions",
+  "version": "2.5.0",
+  "description": "URL query 参数级误拦治理回归库。active 用例由 Go 测试执行；pending 用例表示当前版本尚不能精确覆盖，保留为下一轮实现/产品决策清单，不会被伪装成已通过。",
+  "cases": [
+    {
+      "id": "PARAM-EXEMPT-SQLI-001",
+      "status": "active",
+      "category": "sql-injection-false-positive",
+      "description": "搜索参数中的合法英文短语包含 union select 词形时，仅对指定路径/参数/规则豁免。",
+      "method": "GET",
+      "url": "/api/search?q=union%20select%201,2",
+      "expected_action": "pass",
+      "param_exemptions": [
+        {"path_prefix": "/api/search", "param_name": "q", "rule_id": "SQLI-001", "value_pattern": "", "note": "搜索词误拦治理"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-SQLI-002-OTHER-PARAM",
+      "status": "active",
+      "category": "scope-isolation",
+      "description": "豁免只作用于指定参数；同一请求的其他参数仍受规则保护。",
+      "method": "GET",
+      "url": "/api/search?keyword=union%20select%201,2",
+      "expected_action": "block",
+      "expected_rule": "SQLI-001",
+      "param_exemptions": [
+        {"path_prefix": "/api/search", "param_name": "q", "rule_id": "SQLI-001", "value_pattern": "", "note": "不应豁免 keyword"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-VALUE-PATTERN-001",
+      "status": "active",
+      "category": "value-pattern",
+      "description": "仅当参数值匹配可信业务格式（URL 开头）时才豁免指定规则。",
+      "method": "GET",
+      "url": "/api/redirect?url=https%3A%2F%2Fexample.com%2F%3Fq%3Dunion%20select%201",
+      "expected_action": "pass",
+      "param_exemptions": [
+        {"path_prefix": "/api/redirect", "param_name": "url", "rule_id": "SQLI-001", "value_pattern": "^https?://", "note": "合法跳转 URL 中的查询词"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-VALUE-PATTERN-002-MISMATCH",
+      "status": "active",
+      "category": "value-pattern-negative",
+      "description": "值不匹配可信格式时不能因存在豁免配置而放行。",
+      "method": "GET",
+      "url": "/api/redirect?url=union%20select%201,2",
+      "expected_action": "block",
+      "expected_rule": "SQLI-001",
+      "param_exemptions": [
+        {"path_prefix": "/api/redirect", "param_name": "url", "rule_id": "SQLI-001", "value_pattern": "^https?://", "note": "非 URL 值"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-SEGMENT-PATH-001",
+      "status": "active",
+      "category": "path-scope",
+      "description": "段前缀 /api/* 匹配子路径，但不匹配 /api-evil 这类同前缀字符串。",
+      "method": "GET",
+      "url": "/api/search/123?q=union%20select%201,2",
+      "expected_action": "pass",
+      "param_exemptions": [
+        {"path_prefix": "/api/*", "param_name": "q", "rule_id": "SQLI-001", "value_pattern": "", "note": "API 子路径"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-XSS-001",
+      "status": "active",
+      "category": "xss-false-positive",
+      "description": "已确认由服务端消毒的富文本/评论查询参数，可按参数豁免该参数命中的全部规则；生产应优先列出具体规则 ID，仅在确认业务需要时使用 *。",
+      "method": "GET",
+      "url": "/api/comment?content=%3Cscript%3Ealert(1)%3C/script%3E",
+      "expected_action": "pass",
+      "param_exemptions": [
+        {"path_prefix": "/api/comment", "param_name": "content", "rule_id": "*", "value_pattern": "", "note": "仅在服务端消毒和业务确认后使用；也可拆成 XSS-001/XSS-005 等精确规则豁免"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-POST-BODY-RICH-TEXT-001",
+      "status": "active",
+      "category": "body-parameter",
+      "description": "POST 表单 body 中的代码特征字段在服务端消毒和业务确认后，可按表单字段豁免；生产优先列出具体规则 ID，* 仅用于已确认的字段。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+      "body": "title=hello&content=%3C%3Fphp%20echo%20%27safe%27%3B",
+      "expected_action": "pass",
+      "field_exemptions": [
+        {"location": "form", "path_prefix": "/api/article", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "", "note": "仅在服务端消毒和业务确认后使用；也可拆成更具体规则 ID"}
+      ]
+    },
+    {
+      "id": "PARAM-EXEMPT-MULTI-VALUE-001",
+      "status": "pending",
+      "category": "multi-value-query",
+      "description": "同名参数多值时，需要明确“任一值匹配”还是“所有值均匹配”的语义，并覆盖编码差异。",
+      "method": "GET",
+      "url": "/api/search?q=safe&q=union%20select%201,2",
+      "expected_action": "block",
+      "skip_reason": "当前实现为任一值命中即豁免；安全语义需在产品层面确认是否应改为全部值匹配或仅校验最后一个值。"
+    },
+    {
+      "id": "PARAM-EXEMPT-CASE-INSENSITIVE-NAME-001",
+      "status": "pending",
+      "category": "parameter-name-normalization",
+      "description": "部分框架会把 query 参数名归一化为小写；当前参数名按精确大小写匹配，需确认是否增加名称大小写不敏感选项。",
+      "method": "GET",
+      "url": "/api/search?Q=union%20select%201,2",
+      "expected_action": "pass",
+      "skip_reason": "参数名大小写归一化策略尚未配置化；避免默认放宽导致绕过。"
+    },
+    {
+      "id": "PARAM-EXEMPT-ENCODED-PATH-001",
+      "status": "pending",
+      "category": "encoded-path",
+      "description": "路径段编码（如 %2f、%252f）与路由归一化可能导致豁免路径和实际业务路由不一致；需要与 Nginx/框架路由规范化结果对齐。",
+      "method": "GET",
+      "url": "/api%2fsearch?q=union%20select%201,2",
+      "expected_action": "pass",
+      "skip_reason": "WAF 当前按解码后路径匹配；需结合真实框架路由和 Nginx 归一化测试，不能仅凭 WAF 侧结果放行。"
+    }
+  ]
+}

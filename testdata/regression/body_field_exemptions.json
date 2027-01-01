@@ -1,0 +1,117 @@
+{
+  "library": "body-field-exemptions",
+  "version": "2.5.0",
+  "description": "POST body 字段级误拦治理回归库，覆盖 JSON 顶层/嵌套字段、urlencoded form、multipart form-data 与 Content-Type 隔离。active 用例由 Go 测试执行；pending 用例保留为后续语义或框架差异清单。当前使用 body target 的 RCE-020 作为稳定回归规则；SQLI-001 等规则主要检查 url target，不能直接用于 body 字段用例。",
+  "cases": [
+    {
+      "id": "BODY-EXEMPT-JSON-RCE-020-001",
+      "status": "active",
+      "category": "json-field-false-positive",
+      "description": "JSON 顶层业务字段包含已确认合法的代码片段词形时，可按字段和规则精确豁免。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/json"},
+      "body": "{\"title\":\"hello\",\"content\":\"<?php echo 'safe';\"}",
+      "expected_action": "pass",
+      "field_exemptions": [
+        {"location": "json", "path_prefix": "/api/article", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "", "note": "JSON content 字段误拦治理"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-JSON-NESTED-RCE-020-001",
+      "status": "active",
+      "category": "json-nested-field",
+      "description": "JSON 嵌套对象使用点号路径 user.content 精确选择字段。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/json"},
+      "body": "{\"user\":{\"content\":\"<?php echo 'safe';\"}}",
+      "expected_action": "pass",
+      "field_exemptions": [
+        {"location": "json", "path_prefix": "/api/article", "field_name": "user.content", "rule_id": "RCE-020", "value_pattern": "", "note": "嵌套 JSON 字段"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-FORM-RCE-020-001",
+      "status": "active",
+      "category": "urlencoded-form-field",
+      "description": "application/x-www-form-urlencoded 字段可按 form location 豁免。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+      "body": "title=hello&content=%3C%3Fphp%20echo%20%27safe%27%3B",
+      "expected_action": "pass",
+      "field_exemptions": [
+        {"location": "form", "path_prefix": "/api/article", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "", "note": "表单 content 字段"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-MULTIPART-RCE-020-001",
+      "status": "active",
+      "category": "multipart-field",
+      "description": "multipart/form-data 普通表单字段可按 multipart location 豁免；文件 part 内容不按字段值豁免。",
+      "method": "POST",
+      "url": "/api/upload",
+      "headers": {"Content-Type": "multipart/form-data; boundary=BODYBOUNDARY"},
+      "body": "--BODYBOUNDARY\r\nContent-Disposition: form-data; name=\"content\"\r\n\r\n<?php echo 'safe';\r\n--BODYBOUNDARY--\r\n",
+      "expected_action": "pass",
+      "field_exemptions": [
+        {"location": "multipart", "path_prefix": "/api/upload", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "", "note": "multipart 普通字段"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-CONTENT-TYPE-ISOLATION-001",
+      "status": "active",
+      "category": "content-type-isolation",
+      "description": "JSON 专属字段豁免不能作用于 urlencoded form，防止跨解析格式放宽。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/x-www-form-urlencoded"},
+      "body": "content=%3C%3Fphp%20echo%20%27safe%27%3B",
+      "expected_action": "block",
+      "expected_rule": "RCE-020",
+      "field_exemptions": [
+        {"location": "json", "path_prefix": "/api/article", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "", "note": "仅 JSON"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-VALUE-PATTERN-001",
+      "status": "active",
+      "category": "body-value-pattern-negative",
+      "description": "字段值不匹配可信业务正则时，即使配置了字段豁免也必须继续拦截。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/json"},
+      "body": "{\"content\":\"unsafe <?php echo 'x';\"}",
+      "expected_action": "block",
+      "expected_rule": "RCE-020",
+      "field_exemptions": [
+        {"location": "json", "path_prefix": "/api/article", "field_name": "content", "rule_id": "RCE-020", "value_pattern": "^safe-", "note": "仅安全前缀"}
+      ]
+    },
+    {
+      "id": "BODY-EXEMPT-FILE-PART-001",
+      "status": "pending",
+      "category": "multipart-file-content",
+      "description": "multipart 文件 part 的文件名、内容类型和二进制内容需要独立选择器与大小/魔数策略；当前仅豁免普通 form field，不豁免文件内容。",
+      "method": "POST",
+      "url": "/api/upload",
+      "headers": {"Content-Type": "multipart/form-data; boundary=BODYBOUNDARY"},
+      "body": "--BODYBOUNDARY\r\nContent-Disposition: form-data; name=\"file\"; filename=\"shell.php\"\r\nContent-Type: application/octet-stream\r\n\r\n<?php echo 1;\r\n--BODYBOUNDARY--\r\n",
+      "expected_action": "block",
+      "skip_reason": "文件 part 豁免尚未实现；当前文件内容仍进入原始 body 规则，避免把上传文件误当普通字段放宽。"
+    },
+    {
+      "id": "BODY-EXEMPT-ARRAY-FIELD-001",
+      "status": "pending",
+      "category": "json-array-field",
+      "description": "JSON 数组元素和对象数组的字段路径语义尚未固定；当前标量数组会聚合到父路径，但对象数组索引路径仍需产品确认。",
+      "method": "POST",
+      "url": "/api/article",
+      "headers": {"Content-Type": "application/json"},
+      "body": "{\"tags\":[\"<?php echo 1;\"]}",
+      "expected_action": "block",
+      "skip_reason": "数组字段选择器和“任一元素/全部元素”安全语义待确认。"
+    }
+  ]
+}

@@ -9,10 +9,12 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -26,8 +28,9 @@ type Server struct {
 	certs  *certStore
 	startT time.Time
 
-	statMu sync.Mutex
-	stats  map[string]int64
+	statMu  sync.Mutex
+	stats   map[string]int64
+	latency latencyHistogram
 
 	proxyHTTP  *httputil.ReverseProxy
 	proxyHTTPS *httputil.ReverseProxy
@@ -41,23 +44,115 @@ type Server struct {
 	fed          *fedState
 	lastRulepack time.Time
 
-	adminToken string
-	shutdown   func()
+	adminToken   string
+	adminTokenMu sync.RWMutex
+
+	apiRulesMu    sync.RWMutex
+	apiRulesRaw   string
+	apiRulesCache []APIRateRule
+
+	behaviorSeqMu    sync.Mutex
+	behaviorSeq      map[string]*behaviorSeqBucket
+	behaviorSeqPath  string
+	behaviorSeqDirty bool
+	behaviorSeqRev   uint64
+
+	authBodyMu         sync.Mutex
+	authBodyRaw        string
+	authBodyRulesCache []AuthBodyRule
+
+	adminAuthMu sync.Mutex
+	adminFails  map[string]*adminAuthFailure
+
+	crs crsState
+
+	shutdown func()
+
+	// ---- v2.34 ----
+	intel    *ipList
+	idc      *ipList
+	province *provinceDB
+
+	waitingRoom waitingRoomState
+	inflight    atomic.Int64
+
+	sensitiveMu    sync.Mutex
+	sensitiveWords []sensitiveWord
+	sensitiveRaw   string
+
+	composeMu    sync.Mutex
+	composeRaw   string
+	composeRules []composeRule
+
+	spiderMu    sync.Mutex
+	spiderCache map[string]spiderVerdict
+
+	aiMu       sync.Mutex
+	lastAI     map[string]any
+	webshellMu sync.Mutex
+	lastScan   map[string]any
+
+	// ---- v2.35 ----
+	uaBlack  blackList
+	urlBlack blackList
+
+	stackMu    sync.Mutex
+	stackCache map[string]stackInfo
+
+	patchMu    sync.RWMutex
+	patches    []virtualPatch
+	patchesRaw string
+
+	crsOnline crsOnlineState
+
+	breakerMu    sync.Mutex
+	breakerUntil float64
 }
 
 func NewServer(cfg Config, st *Store) *Server {
+	cfg.IntegrationMode = normalizeIntegrationMode(cfg.IntegrationMode)
 	s := &Server{cfg: cfg, store: st, limit: NewRateLimiter(), pow: NewPowManager(), startT: time.Now(),
-		stats: map[string]int64{"requests": 0, "blocked": 0, "cc": 0, "banned": 0, "errors": 0, "observe": 0, "challenge": 0},
-		certs: newCertStore(cfg), fp: newFpMap(), mirror: newMirrorState(), fed: newFedState()}
+		adminFails:  map[string]*adminAuthFailure{},
+		behaviorSeq: map[string]*behaviorSeqBucket{},
+		stats:       map[string]int64{"requests": 0, "blocked": 0, "cc": 0, "banned": 0, "errors": 0, "observe": 0, "challenge": 0},
+		certs:       newCertStore(cfg), fp: newFpMap(), mirror: newMirrorState(), fed: newFedState()}
 	if cfg.GeoFile != "" {
 		g := NewGeoDB()
 		if _, err := g.LoadFile(cfg.GeoFile); err == nil {
 			s.geo = g
 		}
 	}
+	rateStatePath := filepath.Join(cfg.DataDir, "rate_state.json")
+	s.limit.SetPersistPath(rateStatePath)
+	// 损坏文件不阻断启动；下一次保存会原子覆盖。
+	_ = s.limit.Load(rateStatePath)
+
+	behaviorSeqPath := filepath.Join(cfg.DataDir, "behavior_seq_state.json")
+	s.behaviorSeqPath = behaviorSeqPath
+	// 损坏或过期文件不阻断启动；下一次保存会原子覆盖。
+	_ = s.loadBehaviorSeqState(behaviorSeqPath)
+
+	s.initEnhancements(cfg)
+
 	s.proxyHTTP = s.buildProxy(false)
 	s.proxyHTTPS = s.buildProxy(true)
 	return s
+}
+
+// initEnhancements 初始化 v2.34 新增的增强组件（威胁情报 / IDC / 省市 / 等待室 / AI / 扫描结果）。
+func (s *Server) initEnhancements(cfg Config) {
+	s.intel = newIPList(filepath.Join(cfg.DataDir, "threat_intel.json"))
+	s.idc = newIPList(filepath.Join(cfg.DataDir, "idc.json"))
+	s.province = newProvinceDB(filepath.Join(cfg.DataDir, "province.json"))
+	s.spiderCache = map[string]spiderVerdict{}
+	s.waitingRoom.init()
+
+	// v2.35
+	s.uaBlack.url = false
+	s.urlBlack.url = true
+	s.stackCache = map[string]stackInfo{}
+	s.loadPatches()
+	s.loadCRSOnline()
 }
 
 func (s *Server) bump(k string) {
@@ -77,6 +172,10 @@ func (s *Server) StatsSnapshot() map[string]int64 {
 }
 
 func (s *Server) ban(ip string, minutes int, reason, by string) {
+	// 影子模式 / 熔断期间不封禁（只记录）。
+	if s.store.SettingBool("shadow_mode", false) || s.breakerTripped() {
+		return
+	}
 	s.store.Ban(ip, minutes, reason, by)
 	s.bump("banned")
 	if by != "federation" {
@@ -84,21 +183,116 @@ func (s *Server) ban(ip string, minutes int, reason, by string) {
 	}
 }
 
-// clientIP 取客户端 IP；默认不采信 X-Forwarded-For（防止伪造绕过封禁）。
+// remoteHost 从 TCP 对端地址取 IP；无法解析时原样返回。
+func remoteHost(addr string) string {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	return host
+}
+
+// normalizeIP 去掉 XFF/IPv6 中的方括号和空白；无法解析时返回空串。
+func normalizeIP(raw string) string {
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(raw), "[]"))
+	if ip == nil {
+		return ""
+	}
+	return ip.String()
+}
+
+// ipInTrustedCIDRs 判断 IP 是否属于配置的可信代理/CDN/LB 网段。
+func (c Config) ipInTrustedCIDRs(host string) bool {
+	ip := net.ParseIP(strings.Trim(strings.TrimSpace(host), "[]"))
+	if ip == nil {
+		return false
+	}
+	for _, network := range c.TrustedProxyNetworks {
+		if network.Contains(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+// isTrustedProxyIP 判断代理链中的某个 IP 是否可跳过。
+// sidecar 默认信任本机 loopback；显式配置的 CIDR 在两种集成模式下都生效。
+func (s *Server) isTrustedProxyIP(ip string) bool {
+	if ip == "127.0.0.1" || ip == "::1" {
+		return true
+	}
+	return s.cfg.ipInTrustedCIDRs(ip)
+}
+
+// trustedProxy 判断当前请求是否来自可信任的直接 TCP 对端。
+//
+// sidecar 模式下，WAF 仅应被本机 Nginx 或显式配置的 CDN/LB 网段访问：
+// 除 TrustProxy 开关外，还要求直连对端是 loopback 或命中可信 CIDR，
+// 防止外部直连 WAF 伪造 X-Real-IP/X-Forwarded-For 绕过封禁。
+// takeover 模式未配置 CIDR 时保持 v2.1.0 行为：显式开启 TrustProxy 后
+// 采信所有直连代理头；配置 CIDR 后则只信任命中网段的直接对端。
+func (s *Server) trustedProxy(r *http.Request) bool {
+	if r == nil || !s.cfg.TrustProxy {
+		return false
+	}
+	host := remoteHost(r.RemoteAddr)
+	if s.cfg.IsSidecar() {
+		return host == "127.0.0.1" || host == "::1" || s.cfg.ipInTrustedCIDRs(host)
+	}
+	if len(s.cfg.TrustedProxyNetworks) == 0 {
+		return true
+	}
+	return s.cfg.ipInTrustedCIDRs(host)
+}
+
+// firstValidIPHeader 读取可能包含逗号链的真实 IP 头，返回第一个合法 IP。
+func firstValidIPHeader(value string) string {
+	for _, part := range strings.Split(value, ",") {
+		if ip := normalizeIP(part); ip != "" {
+			return ip
+		}
+	}
+	return ""
+}
+
+// clientIPFromXFF 按 XFF 链从右向左校验：跳过位于可信代理 CIDR/loopback
+// 中的中间代理，返回第一个不可信地址。这样攻击者在最左侧注入的假 IP
+// 不会覆盖 Nginx/CDN 在右侧追加的真实客户端 IP。若整条链都属于可信
+// 代理，则回退为最左侧地址；非法条目不会被当作可信客户端。
+func (s *Server) clientIPFromXFF(xff string) string {
+	parts := strings.Split(xff, ",")
+	leftmostValid := firstValidIPHeader(xff)
+	for i := len(parts) - 1; i >= 0; i-- {
+		ip := normalizeIP(parts[i])
+		if ip == "" {
+			continue
+		}
+		if s.isTrustedProxyIP(ip) {
+			continue
+		}
+		return ip
+	}
+	// 整条链都是可信代理时，按 XFF 约定保留最左侧原始客户端。
+	return leftmostValid
+}
+
+// clientIP 取客户端 IP；默认不采信代理头（防止伪造绕过封禁）。
+// 可信直连场景下优先读取 SHIELDWAF_REAL_IP_HEADER（默认 X-Real-IP），
+// 为空或非法时再按 XFF 右向左校验；不可信时始终使用 TCP 直连对端。
 func (s *Server) clientIP(r *http.Request) string {
-	if s.cfg.TrustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			first := strings.TrimSpace(strings.Split(xff, ",")[0])
-			if first != "" {
-				return first
+	if s.trustedProxy(r) {
+		if hdr := strings.TrimSpace(s.cfg.RealIPHeader); hdr != "" {
+			if ip := firstValidIPHeader(r.Header.Get(hdr)); ip != "" {
+				return ip
+			}
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			if ip := s.clientIPFromXFF(xff); ip != "" {
+				return ip
 			}
 		}
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		return r.RemoteAddr
-	}
-	return host
+	return remoteHost(r.RemoteAddr)
 }
 
 func hostOnly(h string) string {
@@ -116,6 +310,20 @@ func wantsHTML(r *http.Request) bool {
 func wantsJSON(r *http.Request) bool {
 	acc := r.Header.Get("Accept")
 	return strings.Contains(acc, "application/json") && !strings.Contains(acc, "text/html")
+}
+
+// isUpgradeRequest 判断是否为 Connection: Upgrade + Upgrade 头的协议升级请求
+// （如 WebSocket）。这类请求不能缓冲请求体，需保留原始连接交给 ReverseProxy 升级。
+func isUpgradeRequest(r *http.Request) bool {
+	if r == nil || strings.TrimSpace(r.Header.Get("Upgrade")) == "" {
+		return false
+	}
+	for _, tok := range strings.Split(r.Header.Get("Connection"), ",") {
+		if strings.EqualFold(strings.TrimSpace(tok), "upgrade") {
+			return true
+		}
+	}
+	return false
 }
 
 const blockPageHTML = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">
@@ -159,6 +367,15 @@ func (s *Server) writeBlockJSON(w http.ResponseWriter, status int, code, name st
 
 // record 写事件并返回事件 ID。
 func (s *Server) record(ip, host string, r *http.Request, ruleID, category, action string, status int, ua, detail string) int64 {
+	if shadowOn(r) {
+		if action == "block" || action == "ban" || action == "cc" || action == "challenge" {
+			action = "observe"
+			status = 0
+		}
+		if !strings.Contains(detail, "影子模式") {
+			detail = detail + "（影子模式，仅记录）"
+		}
+	}
 	method, path := "", ""
 	if r != nil {
 		method = r.Method
@@ -184,6 +401,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.handleChallenge(w, r)
 		return
 	}
+	start := time.Now()
+	defer func() {
+		end := time.Now()
+		s.latency.observe(end, end.Sub(start))
+	}()
 	s.bump("requests")
 	ip := s.clientIP(r)
 	host := hostOnly(r.Host)
@@ -202,6 +424,22 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.forward(w, r, false)
 		return
 	}
+	mode = s.hwEffectiveMode(mode)
+
+	// 0.05) 影子模式 / 灰度发布 / 自动熔断：只记录不拦截（block 改为转发、事件降级为 observe、不封禁）
+	if s.shadowFor(host) || s.breakerTripped() {
+		r = withShadow(r)
+		mode = "observe"
+	}
+
+	// 0.1) 等待室：压力大（或手动强制）时按速率放行，其余 503 + Retry-After 排队
+	if s.waitingRoomActive() {
+		if s.checkWaitingRoom(w, r, ip, host, ua) {
+			return
+		}
+	}
+	s.inflight.Add(1)
+	defer s.inflight.Add(-1)
 
 	// 0.2) TLS 指纹黑名单（JA3/JA4，HTTPS 连接才有）
 	fp := s.fingerprintFor(r)
@@ -209,6 +447,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.bump("blocked")
 		eid := s.record(ip, host, r, "TLSFP", "tlsfp", "block", 403, ua, "TLS 指纹命中黑名单 ja3="+fp.JA3+" ja4="+fp.JA4)
 		s.block(w, r, 403, "TLSFP", "TLS 指纹被拦截", eid)
+		return
+	}
+
+	// 0.25) 假蜘蛛校验（UA 自称搜索蜘蛛 → PTR + 正向确认）
+	if s.checkFakeSpider(w, r, ip, host, ua, mode) {
 		return
 	}
 
@@ -227,6 +470,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.bump("blocked")
 		eid := s.record(ip, host, r, "GEO", "geo", "block", 403, ua, "地域拦截: "+cc)
 		s.block(w, r, 403, "GEO", "该地区访问受限 ("+cc+")", eid)
+		return
+	}
+
+	// 0.6) 威胁情报 / 禁 IDC / 省市地域（名单命中：block 或 observe）
+	if s.ipListCheck(w, r, ip, host, ua) {
 		return
 	}
 
@@ -265,6 +513,21 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 1.5) 按 API 路径/前缀的独立配额；与全局 CC 使用不同计数键，互不覆盖。
+	if !s.checkAPIRateRequest(w, r) {
+		return
+	}
+
+	// 1.6) 敏感路径/认证端点访问序列检测；观察模式只记录，拦截模式在请求进入源站前终止。
+	if !s.checkBehaviorSequence(w, r) {
+		return
+	}
+
+	// 1.7) 登录失败后访问敏感操作路径的关联检测；状态来自上游真实响应，本阶段只做请求侧关联。
+	if !s.checkAuthSequence(w, r) {
+		return
+	}
+
 	// 2) 登录爆破
 	if r.Method == "POST" && s.store.Setting("login_paths") != "" {
 		if loginRe := s.loginRegexp(); loginRe != nil && loginRe.MatchString(r.URL.Path) {
@@ -280,14 +543,36 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// 2.5) 爬虫防护（恶意爬虫 UA / 好蜘蛛放行）与非浏览器拦截
+	if s.checkCrawler(w, r, ip, host, ua, mode) {
+		return
+	}
+	if s.checkNonBrowser(w, r, ip, host, ua, mode) {
+		return
+	}
+
+	// 2.6) 独立 UA 黑名单 / 内置 373 条恶意 UA / 独立 URL 黑名单
+	if s.checkUAList(w, r, ip, host, ua, mode) {
+		return
+	}
+	if s.checkBadUA(w, r, ip, host, ua, mode) {
+		return
+	}
+	if s.checkURLList(w, r, ip, host, ua, mode) {
+		return
+	}
+
 	// 3) 读取请求体（有上限）
 	var body []byte
+	upgrade := isUpgradeRequest(r)
 	if r.ContentLength > s.cfg.BodyHardLimit {
 		eid := s.record(ip, host, r, "", "protocol", "block", 413, ua, fmt.Sprintf("content-length %d", r.ContentLength))
 		s.block(w, r, 413, "BODY", "请求体过大", eid)
 		return
 	}
-	if r.Body != nil && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
+	// WebSocket/Upgrade 握手不能全量读取并重放 body，否则会破坏连接升级与
+	// 后续双向流式转发；升级请求按空 body 做规则检查后直接交给反向代理。
+	if !upgrade && r.Body != nil && (r.ContentLength != 0 || len(r.TransferEncoding) > 0) {
 		data, err := io.ReadAll(io.LimitReader(r.Body, s.cfg.BodyHardLimit+1))
 		r.Body.Close()
 		if err != nil {
@@ -306,6 +591,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.TransferEncoding = nil
 	}
 
+	// 3.4) 登录失败关联：仅提取账号摘要供响应钩子归因，不保存明文账号。
+	if s.store.SettingBool(authSeqEnabledSetting, false) && r.Method == "POST" &&
+		s.loginRegexp() != nil && s.loginRegexp().MatchString(r.URL.Path) {
+		if accountHash := s.authSeqAccountHashFromBody(r, body); accountHash != "" {
+			r = authSeqWithAccount(r, accountHash)
+		}
+	}
+
 	// 3.5) 蜜饵凭据：登录请求里用了诱饵用户名 → 直接封禁
 	if user := honeypotCredHit(s.store, body); user != "" {
 		minutes := s.store.SettingInt("honeypot_ban_minutes", 1440)
@@ -313,6 +606,16 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.bump("blocked")
 		eid := s.record(ip, host, r, "HONEYPOT", "honeypot", "ban", 403, ua, "蜜饵凭据 "+user)
 		s.block(w, r, 403, "HONEYPOT", "蜜饵凭据，已封禁", eid)
+		return
+	}
+
+	// 3.6) 16 维度自定义规则编排（AND / OR 条件）
+	if s.checkCompose(w, r, ip, host, ua, body, fp, mode) {
+		return
+	}
+
+	// 3.7) 敏感词 / 违禁词
+	if s.checkSensitive(w, r, ip, host, ua, body, mode) {
 		return
 	}
 
@@ -340,6 +643,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if verdict.Action == "log" {
 		s.record(ip, host, r, verdict.RuleID, verdict.Category, "log", 0, ua, verdict.Name)
 	}
+
+	// 4.5) OWASP CRS 第二层规则引擎（Coraza）：原生规则放行的请求再跑一遍 CRS。
+	//      crs_action=observe 只记录事件；block 时拦截（站点 observe 模式下仍只记录）。
+	if s.store.SettingBool("crs_enabled", false) {
+		if hit := s.crsInspect(r, body, ip, host); hit != nil {
+			s.bump("crs_hits")
+			crsAction := strings.ToLower(strings.TrimSpace(s.store.Setting("crs_action")))
+			if crsAction == crsActionBlock && mode != "observe" {
+				s.bump("blocked")
+				s.bump("crs_blocked")
+				eid := s.record(ip, host, r, hit.RuleID, crsCategory, "block", 403, ua, hit.Name)
+				s.block(w, r, 403, hit.RuleID, hit.Name, eid)
+				return
+			}
+			s.bump("observe")
+			s.record(ip, host, r, hit.RuleID, crsCategory, "observe", 0, ua, hit.Name+"（CRS 观察模式，未拦截）")
+		}
+	}
+
 	s.mirrorMaybe(r, body, ip, host)
 	s.forward(w, r, false)
 }
@@ -375,6 +697,11 @@ func (s *Server) tlsFPBlocked(fp *tlsFingerprint) bool {
 
 // block 统一拦截输出（HTML 或 JSON）。
 func (s *Server) block(w http.ResponseWriter, r *http.Request, status int, code, name string, eid int64) {
+	// 影子模式 / 灰度 / 熔断：拦截改为放行（事件已在 record 里降级为 observe）
+	if shadowOn(r) {
+		s.forward(w, r, false)
+		return
+	}
 	if wantsJSON(r) {
 		s.writeBlockJSON(w, status, code, name, eid)
 		return
@@ -421,14 +748,38 @@ func (s *Server) loginRegexp() *regexp.Regexp {
 
 // ---------------------------------------------------------------- 反向代理
 
+// upstreamScheme 决定 WAF 回源使用的协议：
+//   - 显式 SHIELDWAF_UPSTREAM_SCHEME=http/https 时强制使用，忽略入站协议与 XFP；
+//   - auto 时沿用旧逻辑：本连接是 TLS（takeover 终止 TLS），或可信代理通过
+//     X-Forwarded-Proto=https 告知原始请求为 HTTPS（sidecar 由 Nginx 终止 TLS）。
+func (s *Server) upstreamScheme(r *http.Request, useTLS bool) string {
+	switch strings.ToLower(strings.TrimSpace(s.cfg.UpstreamScheme)) {
+	case "http":
+		return "http"
+	case "https":
+		return "https"
+	}
+	if useTLS || (r != nil && r.TLS != nil) {
+		return "https"
+	}
+	if r != nil && s.trustedProxy(r) &&
+		strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "https") {
+		return "https"
+	}
+	return "http"
+}
+
+// upstreamTarget 返回回源 scheme 与对应端口（HTTP 18080 / HTTPS 18443，可被环境变量覆盖）。
+func (s *Server) upstreamTarget(r *http.Request, useTLS bool) (scheme string, port int) {
+	scheme = s.upstreamScheme(r, useTLS)
+	if scheme == "https" {
+		return "https", s.cfg.UpHTTPSPort
+	}
+	return "http", s.cfg.UpHTTPPort
+}
+
 func (s *Server) buildProxy(useTLS bool) *httputil.ReverseProxy {
 	cfg := s.cfg
-	port := cfg.UpHTTPPort
-	scheme := "http"
-	if useTLS {
-		port = cfg.UpHTTPSPort
-		scheme = "https"
-	}
 	tr := &http.Transport{
 		MaxIdleConns:          256,
 		MaxIdleConnsPerHost:   128,
@@ -441,10 +792,28 @@ func (s *Server) buildProxy(useTLS bool) *httputil.ReverseProxy {
 	return &httputil.ReverseProxy{
 		Transport: tr,
 		Director: func(out *http.Request) {
+			scheme, port := s.upstreamTarget(out, useTLS)
 			out.URL.Scheme = scheme
 			out.URL.Host = net.JoinHostPort(cfg.UpHost, strconv.Itoa(port))
-			out.Header.Set("X-Forwarded-Proto", scheme)
+			if s.trustedProxy(out) {
+				// 可信代理（sidecar 回环直连，或 takeover 显式开启 TrustProxy）：
+				// 保留 Nginx 传来的原始协议；缺失时才用实际回源 scheme 补齐。
+				if xfp := strings.TrimSpace(out.Header.Get("X-Forwarded-Proto")); xfp != "" {
+					out.Header.Set("X-Forwarded-Proto", xfp)
+				} else {
+					out.Header.Set("X-Forwarded-Proto", scheme)
+				}
+				// 保留已有 X-Forwarded-Host；没有则用原始 Host 补齐。
+				if strings.TrimSpace(out.Header.Get("X-Forwarded-Host")) == "" {
+					if h := strings.TrimSpace(out.Host); h != "" {
+						out.Header.Set("X-Forwarded-Host", h)
+					}
+				}
+			} else {
+				out.Header.Set("X-Forwarded-Proto", scheme)
+			}
 			out.Header.Set("X-ShieldWAF", "1")
+			// X-Forwarded-For 由 httputil.ReverseProxy 自动追加，不要手工重复写入。
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			s.bump("errors")
@@ -457,7 +826,8 @@ func (s *Server) buildProxy(useTLS bool) *httputil.ReverseProxy {
 }
 
 func (s *Server) forward(w http.ResponseWriter, r *http.Request, useTLS bool) {
-	if useTLS || r.TLS != nil {
+	scheme, _ := s.upstreamTarget(r, useTLS)
+	if scheme == "https" {
 		s.proxyHTTPS.ServeHTTP(w, r)
 		return
 	}
@@ -466,7 +836,22 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, useTLS bool) {
 
 // modifyResponse 做响应侧敏感信息检测（按设置启用）。
 func (s *Server) modifyResponse(resp *http.Response) error {
-	if !s.store.SettingBool("resp_scan_enabled", false) {
+	if resp != nil && resp.Request != nil {
+		s.observeUpstreamResponse(resp.Request, resp.StatusCode)
+		s.observeAPIRateResponse(resp.Request, resp.StatusCode)
+		if s.authBodyInspectionEligible(resp) {
+			if body, ok := readAuthResponseBody(resp); ok {
+				s.observeAuthFailure(resp.Request, resp.StatusCode, body)
+			} else {
+				s.observeAuthFailure(resp.Request, resp.StatusCode, nil)
+			}
+		} else {
+			s.observeAuthFailure(resp.Request, resp.StatusCode, nil)
+		}
+	}
+	oldScanEnabled := s.store.SettingBool("resp_scan_enabled", false)
+	secretScanEnabled := s.store.SettingBool(secretScanEnabledSetting, false)
+	if !oldScanEnabled && !secretScanEnabled {
 		return nil
 	}
 	if resp.Header.Get("Content-Encoding") != "" && resp.Header.Get("Content-Encoding") != "identity" {
@@ -476,11 +861,31 @@ func (s *Server) modifyResponse(resp *http.Response) error {
 	if !isTextContentType(ct) {
 		return nil
 	}
-	limit := int64(s.store.SettingInt("resp_scan_limit", 524288))
-	if resp.ContentLength < 0 || resp.ContentLength > limit || resp.Body == nil {
+	if resp.Body == nil || resp.ContentLength < 0 {
 		return nil
 	}
-	data, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+
+	oldLimit := int64(s.store.SettingInt("resp_scan_limit", 524288))
+	secretHost := ""
+	if resp.Request != nil {
+		secretHost = hostOnly(resp.Request.Host)
+	}
+	secretPolicy := s.secretScanPolicyForHost(secretHost)
+
+	maxLimit := int64(0)
+	if oldScanEnabled && resp.ContentLength <= oldLimit {
+		maxLimit = oldLimit
+	}
+	if secretPolicy.enabled && resp.ContentLength <= secretPolicy.limit {
+		if secretPolicy.limit > maxLimit {
+			maxLimit = secretPolicy.limit
+		}
+	}
+	if maxLimit == 0 {
+		return nil
+	}
+
+	data, err := io.ReadAll(io.LimitReader(resp.Body, maxLimit+1))
 	resp.Body.Close()
 	if err != nil {
 		return nil
@@ -489,36 +894,83 @@ func (s *Server) modifyResponse(resp *http.Response) error {
 	resp.ContentLength = int64(len(data))
 	resp.Header.Set("Content-Length", strconv.Itoa(len(data)))
 
-	types := parseRespTypes(s.store.Setting("resp_scan_types"))
-	hits := ScanResponse(data, types)
-	if len(hits) == 0 {
-		return nil
+	if oldScanEnabled && int64(len(data)) <= oldLimit {
+		types := parseRespTypes(s.store.Setting("resp_scan_types"))
+		hits := ScanResponse(data, types)
+		if len(hits) > 0 {
+			action := s.store.Setting("resp_scan_action")
+			if action == "" {
+				action = "log"
+			}
+			ip := ""
+			if resp.Request != nil {
+				ip = s.clientIP(resp.Request)
+			}
+			host := hostOnly(secretHost)
+			detail := "响应包含敏感信息: " + strings.Join(hits, ",")
+			if action == "block" {
+				s.bump("blocked")
+				s.record(ip, host, resp.Request, "RESP-LEAK", "response", "block", 451, "", detail)
+				msg := "<h1>451 Unavailable For Legal Reasons</h1><p>响应包含敏感信息，已被 ShieldWAF 拦截</p>"
+				resp.StatusCode = 451
+				resp.Status = "451 Unavailable"
+				resp.Body = io.NopCloser(strings.NewReader(msg))
+				resp.ContentLength = int64(len(msg))
+				resp.Header.Set("Content-Length", strconv.Itoa(len(msg)))
+				resp.Header.Set("Content-Type", "text/html; charset=utf-8")
+				return nil
+			}
+			s.record(ip, host, resp.Request, "RESP-LEAK", "response", "log", resp.StatusCode, "", detail)
+		}
 	}
-	action := s.store.Setting("resp_scan_action")
+
+	if secretPolicy.enabled && int64(len(data)) <= secretPolicy.limit {
+		s.scanSecretResponse(resp, data, secretPolicy)
+	}
+	return nil
+}
+
+func (s *Server) scanSecretResponse(resp *http.Response, data []byte, policy secretScanPolicy) []byte {
+	types := policy.types
+	if len(types) == 0 {
+		types = parseSecretScanTypes(defaultSecretTypes)
+	}
+	hits, redacted := scanSecretBody(data, types)
+	if len(hits) == 0 {
+		return data
+	}
+	action := policy.action
 	if action == "" {
-		action = "log"
+		action = "observe"
 	}
 	ip := ""
-	if resp.Request != nil {
-		ip = s.clientIP(resp.Request)
-	}
 	host := ""
 	if resp.Request != nil {
+		ip = s.clientIP(resp.Request)
 		host = hostOnly(resp.Request.Host)
 	}
-	detail := "响应包含敏感信息: " + strings.Join(hits, ",")
+	detail := "响应包含疑似凭据: " + strings.Join(hits, ",") + " action=" + action + " policy=" + policy.source
+	s.record(ip, host, resp.Request, secretScanRuleID, "response", action, resp.StatusCode, "", detail)
+	if s.store != nil {
+		s.store.RecordAudit("system", "response.secret_scan", host, detail)
+	}
+
 	if action == "block" {
 		s.bump("blocked")
-		s.record(ip, host, resp.Request, "RESP-LEAK", "response", "block", 451, "", detail)
-		msg := "<h1>451 Unavailable For Legal Reasons</h1><p>响应包含敏感信息，已被 ShieldWAF 拦截</p>"
+		msg := "<h1>451 Unavailable For Legal Reasons</h1><p>响应包含疑似凭据或私钥，已被 ShieldWAF 拦截</p>"
 		resp.StatusCode = 451
 		resp.Status = "451 Unavailable"
 		resp.Body = io.NopCloser(strings.NewReader(msg))
 		resp.ContentLength = int64(len(msg))
 		resp.Header.Set("Content-Length", strconv.Itoa(len(msg)))
 		resp.Header.Set("Content-Type", "text/html; charset=utf-8")
-		return nil
+		return []byte(msg)
 	}
-	s.record(ip, host, resp.Request, "RESP-LEAK", "response", "log", resp.StatusCode, "", detail)
-	return nil
+	if action == "redact" {
+		resp.Body = io.NopCloser(bytes.NewReader(redacted))
+		resp.ContentLength = int64(len(redacted))
+		resp.Header.Set("Content-Length", strconv.Itoa(len(redacted)))
+		return redacted
+	}
+	return data
 }

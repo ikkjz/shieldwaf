@@ -39,7 +39,7 @@ jobs:
 
       - name: Build (native)
         working-directory: go
-        run: go build -trimpath -ldflags "-s -w -buildid= -X main.Version=2.1.0" -o ../dist/shieldwafd .
+        run: go build -trimpath -buildvcs=false -ldflags "-s -w -buildid=" -o ../dist/shieldwafd .
 
       - name: Shell syntax
         if: runner.os == 'Linux'
@@ -78,8 +78,11 @@ jobs:
           done
           cd ../dist && sha256sum shieldwafd-linux-* > SHA256SUMS
 
-      - name: Build 宝塔 plugin zip
-        run: python scripts/build_plugin.py
+      - name: Build 宝塔 plugin zip (amd64 / arm64)
+        run: |
+          for arch in amd64 arm64; do
+            SHIELDWAF_ARCH=$arch python scripts/build_plugin.py
+          done
 
       - uses: actions/upload-artifact@v4
         with:

@@ -13,6 +13,22 @@ import (
 	"testing"
 )
 
+// BenchmarkLoadEventHistory measures restart with a log that exceeds the in-memory window.
+func BenchmarkLoadEventHistory(b *testing.B) {
+	dir := b.TempDir()
+	cfg := Config{DataDir: dir, VhostDir: filepath.Join(dir, "v")}
+	line := `{"id":1,"ts":1700000000,"action":"block","host":"example.test","status":403}` + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "events.jsonl"), []byte(strings.Repeat(line, 4*maxEventsInMemory)), 0600); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for range b.N {
+		st := Store{cfg: cfg}
+		st.loadEvents()
+	}
+}
+
 // BenchmarkInspectRequest 只测规则引擎（无网络）。
 func BenchmarkInspectRequest(b *testing.B) {
 	dir := b.TempDir()

@@ -1,9 +1,9 @@
 {
   "name": "shieldwaf",
   "title": "ShieldWAF",
-  "versions": "2.1.0",
+  "versions": "2.35.0",
   "type": "security",
-  "ps": "ShieldWAF 网站防火墙（Go 核心 + 宝塔插件）：97 条规则覆盖 SQL 注入 / XSS / 命令执行 / 路径穿越 / 敏感文件 / 扫描器 / 协议异常 / 恶意上传与 12 条 CVE 虚拟补丁；CC 令牌桶限流、登录爆破封禁、PoW 挑战、GeoIP 地域拦截、响应侧敏感信息防泄漏、Ed25519 签名规则包、自定义规则与白名单、按站点 拦截/观察/关闭 三档模式，接管 80/443 并按 SNI 选证书回源 Nginx。单二进制、无需依赖。",
+  "ps": "ShieldWAF 网站防火墙（Go 核心 + 宝塔插件）：覆盖 SQL 注入 / XSS / 命令执行 / 路径穿越 / 敏感文件 / 扫描器 / 协议异常 / 恶意上传与 CVE 虚拟补丁；CC 令牌桶限流、登录爆破封禁、PoW 挑战、GeoIP 地域拦截、响应侧敏感信息防泄漏、Ed25519 签名规则包、自定义规则、字段级白名单与命中统计、按站点 拦截/观察/关闭 三档模式；支持原接管 80/443 模式与宝塔 Nginx 保留公网入口的本机 sidecar 模式。可选接入 OWASP CRS（Coraza）第二层规则引擎；压缩包检测覆盖 ZIP/TAR/GZIP 与 RAR/7z 并识别加密压缩包。单二进制、无需依赖。 v2.35 新增：虚拟补丁工厂（试编译/ReDoS 压测/回放门禁）、独立 UA/URL 黑名单、内置 373 条恶意 UA、自带 IDC 库（AWS/GCP/DO）、多机主控聚合+策略下发、CRS 在线更新+误报回放门禁、影子模式+灰度+自动熔断、按技术栈裁剪 CRS、社区规则包仓库（Ed25519）、btwaf/ModSecurity 冲突检测、Three.js 3D 地球。",
   "author": "ShieldWAF",
   "home": "https://github.com/ikkjz/shieldwaf",
   "icon": "icon.svg",

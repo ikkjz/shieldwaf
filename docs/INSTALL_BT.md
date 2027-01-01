@@ -13,17 +13,20 @@ AIGC:
 ## 方式一：导入插件 zip（推荐）
 
 1. 宝塔面板 → **软件商店** → 右上角 **导入插件**（或「上传插件」）；
-2. 选择 `shieldwaf-bt-plugin-2.1.0-linux-amd64.zip`，确认导入；
-3. 面板会自动执行 `install.sh`：把程序装到 `/www/server/shieldwaf`，注册 systemd 服务 `shieldwafd`，并创建命令 `shieldwaf`；
+2. 选择版本和目标架构都匹配的 `shieldwaf-bt-plugin-<version>-linux-<arch>.zip`，确认导入；
+3. 面板执行 `install.sh`：校验包文件、目标架构和核心版本，再安装程序与命令；保留已有 systemd 单元和服务运行状态，不自动接管站点或重载 Nginx；
 4. 安装完成后在左侧菜单/软件商店里打开 **ShieldWAF**。
 
-> 要求：Linux x86_64（Ubuntu/Debian/CentOS 均可）；zip 内自带 `shieldwafd`（linux-amd64 静态二进制，无依赖）；arm64 请换用 `shieldwafd-linux-arm64`；Nginx 由宝塔管理，插件壳用宝塔自带 Python。
+> Linux `x86_64` 选择 `linux-amd64.zip`，`aarch64` 选择 `linux-arm64.zip`。包内已带对应核心；安装脚本使用 Python 3。验证候选包请先用隔离测试站，不要直接接管承载业务的 80/443。
 
 ## 方式二：命令行安装
 
 ```bash
-unzip shieldwaf-bt-plugin-2.1.0-linux-amd64.zip -d /tmp
-sudo bash /tmp/shieldwaf/install.sh
+# 将 VERSION 和 ARCH 设为实际发布版本及目标架构（amd64 或 arm64）
+staging=$(mktemp -d)
+unzip "shieldwaf-bt-plugin-${VERSION}-linux-${ARCH}.zip" -d "$staging"
+bash "$staging/shieldwaf/install.sh" --check   # 只读静态预检，不执行核心
+sudo bash "$staging/shieldwaf/install.sh"     # 核对核心版本后安装，不启动或重启服务
 ```
 
 ## 启用防护（接管 80/443）
@@ -41,13 +44,31 @@ ShieldWAF 是「反向代理型 WAF」：它监听 80/443，把流量按域名�
 - 插件页 → **应急还原 Nginx 直连**（等价 `shieldwaf restore`）：停止 `shieldwafd`、把站点配置改回 80/443、`nginx -s reload`。
 - 或命令行：`sudo shieldwaf emergency`
 
+## Nginx sidecar 集成（不抢占公网 80/443）
+
+如果希望**宝塔 Nginx 继续监听公网 80/443**（证书、SNI、面板管理不变），可使用 sidecar 模式：Nginx 把请求反代到本机 WAF（默认 `127.0.0.1:18081`），WAF 检测后回源到内部 Nginx（`127.0.0.1:18080/18443`）。
+
+- 完整方案、架构图、环境变量、Nginx 注入与回滚、CDN 真实 IP、WebSocket/上传/响应扫描、测试清单：[`NGINX_SIDECAR.md`](./NGINX_SIDECAR.md)（仓库源文件 [`deploy/nginx-sidecar/README.md`](../deploy/nginx-sidecar/README.md)，安装后在 `/www/server/shieldwaf/sidecar/README.md`）。
+- 命令行只做**本地渲染/备份/校验**，不会自动改写宝塔 vhost、不会远程操作；首次启用必须人工 `nginx -t` 后再 reload：
+
+```bash
+shieldwaf sidecar-enable        # 渲染 location/源站骨架/env 到 /www/server/shieldwaf/sidecar
+shieldwaf sidecar-guide         # 打印人工步骤
+shieldwaf sidecar-disable       # 默认 dry-run；--apply 清理受管文件，--restore-vhost 恢复备份，--reload 先 nginx -t
+```
+
+> 注意：sidecar 仍有一次 Nginx→WAF→源站内部代理跳数，不是“Nginx 内无代理检测”；真正 inline 需 OpenResty/Lua 或 C 模块。sidecar 模式默认绑定 `127.0.0.1:18081`、`TRUST_PROXY=true`；HTTP-only 内部源站建议显式设置 `SHIELDWAF_UPSTREAM_SCHEME=http`，详见完整文档。
+
 ## 命令行
 
 ```bash
 shieldwaf                 # 菜单
 shieldwaf status|start|stop|restart
+shieldwaf config-check   # 本地检查环境变量/端口/sidecar 信任边界，不启动服务
 shieldwaf takeover        # 接管 80/443
 shieldwaf emergency       # 还原直连
+shieldwaf sidecar-enable  # 渲染 Nginx sidecar 配置（不改 vhost）
+shieldwaf sidecar-disable # sidecar 回滚（默认 dry-run）
 ```
 
 ## 卸载
@@ -62,6 +83,8 @@ shieldwaf emergency       # 还原直连
 | `/www/server/shieldwaf/shieldwafd` | Go 核心（单二进制，静态链接） |
 | `/www/server/shieldwaf/data/` | JSON/JSONL：settings、rules_custom、rules_overrides、bans、whitelist、sites、events.jsonl、rulepacks |
 | `/www/server/shieldwaf/data/token` | 管理 API token（0600） |
+| `/www/server/shieldwaf/sidecar/` | Nginx sidecar 渲染产物、`sidecar.env` 示例、模板与文档（不自动改 vhost） |
+| `/www/server/shieldwaf/nginx_sidecar.py` | 本地渲染/备份/恢复/`nginx -t` 助手 |
 | `/www/server/shieldwaf/logs/` | 守护进程日志 |
 | `/etc/systemd/system/shieldwafd.service` | systemd 服务 |
 

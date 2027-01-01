@@ -129,7 +129,8 @@ func TestV21Features(t *testing.T) {
 	if err != nil {
 		t.Fatalf("HTTPS 请求失败: %v", err)
 	}
-	resp.Body.Close()
+	// 不能在读取指纹前关闭响应体：fpConn.Close 会立即删除该连接的指纹。
+	defer resp.Body.Close()
 	// 指纹在连接建立时写入，等一会
 	var fp *tlsFingerprint
 	for i := 0; i < 50 && fp == nil; i++ {

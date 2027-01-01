@@ -1,0 +1,193 @@
+# =============================================================================
+# ShieldWAF Nginx sidecar 集成模板（v2.1.0，本地审阅版）
+# -----------------------------------------------------------------------------
+# 警告：
+#   1. 这是“片段/骨架”模板，【不能直接覆盖】宝塔 /www/server/panel/vhost/nginx/*.conf。
+#   2. 宝塔 vhost 里的 root / PHP(fastcgi) / 已有 proxy_pass / 自定义 location /
+#      SSL 证书 / HTTP->HTTPS 跳转等，必须人工复制到“内部源站 server”。
+#   3. 首次启用必须先 `nginx -t`，通过后再 `nginx -s reload`；建议先在测试站点验证。
+#   4. 本模板不自动执行、不连接服务器。
+#
+# 链路：
+#   客户端 -> 宝塔 Nginx:80/443(TLS/SNI) -> 127.0.0.1:18081 shieldwafd
+#          -> 127.0.0.1:18080 内部源站(复制原 server) 或业务上游
+# =============================================================================
+
+
+# -----------------------------------------------------------------------------
+# 【片段 A】WebSocket / SSE 全局 map —— 必须放在 http {} 上下文
+# 宝塔可放入 /www/server/nginx/conf/ 下某个被 include 的文件，
+# 例如在 nginx.conf 的 http {} 内增加：
+#   include /www/server/shieldwaf/sidecar/websocket-map.conf;
+# -----------------------------------------------------------------------------
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+
+# -----------------------------------------------------------------------------
+# 【片段 B】公网 server 内的反代 location（放到宝塔原站点 80/443 server 块中）
+#
+# 前提：
+#   - 公网 server 仍保留 listen 80/443、ssl_certificate、server_name、宝塔注释；
+#   - 原有的业务 location（location /、PHP 正则、已有 proxy_pass 等）必须
+#     迁移到内部源站 server，或在公网侧删除/改写，避免 duplicate location、
+#     PHP 正则优先级绕过 WAF、静态文件本地命中绕过 WAF 等问题。
+#
+# 注意：不要在同一个 server 里保留两个 `location /`。下面这段是“替换”原
+# location / 的内容，而不是在旁边再追加一份。
+# -----------------------------------------------------------------------------
+location / {
+    # WAF sidecar 地址（sidecar 模式默认绑定 127.0.0.1:18081；仍建议防火墙限制本机）
+    proxy_pass http://127.0.0.1:18081;
+
+    # 保持原始 URI / query string（proxy_pass 不带 URI 路径时按原样透传）
+    proxy_http_version 1.1;
+
+    # 主机与协议头：WAF 按 Host/SNI 匹配站点；$scheme 是 Nginx 边缘看到的协议
+    proxy_set_header Host              $host;
+    proxy_set_header X-Forwarded-Host  $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    # 真实客户端 IP：
+    #  - 直连（无 CDN）建议直接用 $remote_addr 覆盖 XFF，防止客户端伪造；
+    #  - 有 CDN 时先用 ngx_http_realip_module 还原 $remote_addr，再按下面方式传递。
+    proxy_set_header X-Real-IP         $remote_addr;
+    # 若确定前置只有本机 Nginx，也可保留追加写法；但需理解左值可被伪造的风险：
+    # proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-For   $remote_addr;
+
+    # WebSocket 升级
+    proxy_set_header Upgrade    $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+
+    # 上传大小：必须与 WAF SHIELDWAF_BODY_HARD_LIMIT（字节）和 PHP 限制对齐。
+    # 100m 仅为示例；WAF 默认硬上限 16777216 字节（16 MiB），请按实际调整。
+    client_max_body_size 100m;
+    client_body_buffer_size 1m;
+
+    # 超时：SSE / WebSocket / 长任务需要调大 proxy_read_timeout
+    proxy_connect_timeout 5s;
+    proxy_send_timeout    60s;
+    proxy_read_timeout    300s;
+
+    # 请求体缓冲：WAF 需要读取请求体做检测，保持默认 on 即可；
+    # 超大流式上传可能带来内存/延迟影响，需压测。
+    proxy_request_buffering on;
+
+    # 响应缓冲：普通页面可保持 on；SSE/流式响应建议对相应路径关闭：
+    # proxy_buffering off;
+    # proxy_cache off;
+    # proxy_set_header X-Accel-Buffering no;
+
+    # 响应头透传（默认即透传；显式写出便于审计）
+    proxy_pass_request_headers on;
+}
+
+# 证书续期等必须由 Nginx 本地处理的路径，可保留在公网 server（示例）：
+# location ^~ /.well-known/acme-challenge/ {
+#     root /www/wwwroot/<站点目录>;
+#     default_type "text/plain";
+# }
+
+
+# -----------------------------------------------------------------------------
+# 【片段 C】内部源站 server 骨架 —— 只监听回环，不对外
+#
+# 关键：下面只是骨架。必须把原宝塔 vhost 中“除 listen/SSL 终止/强制跳转外”
+# 的业务配置完整复制进来，包括但不限于：
+#   root、index、error_page、client_max_body_size、
+#   location ~ \.php$ { fastcgi_pass ...; include fastcgi.conf; }、
+#   已有反向代理 location、静态资源缓存、限速、自定义 header、
+#   宝塔扩展配置 include 等。
+# 复制后：
+#   - listen 改为 127.0.0.1:18080（HTTP）；
+#   - 移除/调整 80->443 的 return 跳转（边缘已终止 TLS，避免循环）；
+#   - 若源站确实需要 HTTPS，再保留/添加 18443 ssl 段（见片段 D）。
+#
+# 建议生成到独立目录，例如：
+#   /www/server/shieldwaf/sidecar/origin/<域名>.conf
+# 并由主 nginx.conf 的 http {} 或宝塔 vhost 目录 include。
+# -----------------------------------------------------------------------------
+server {
+    listen 127.0.0.1:18080;
+    server_name example.com www.example.com;   # 与原站点一致，便于 Host 路由
+
+    # ---- 从原 vhost 复制：root / index / error_page / PHP / 各 location ----
+    # root /www/wwwroot/example.com;
+    # index index.php index.html index.htm;
+    #
+    # location ~ \.php$ {
+    #     fastcgi_pass unix:/tmp/php-cgi-82.sock;   # 以原配置为准
+    #     fastcgi_index index.php;
+    #     include fastcgi.conf;
+    # }
+    #
+    # location / {
+    #     try_files $uri $uri/ /index.php?$query_string;
+    # }
+    #
+    # 原有的其他 proxy_pass / 静态缓存 / 限速 location 全部复制到这里。
+
+    # 内部源站无需再做 HTTP->HTTPS 跳转；如应用依赖 X-Forwarded-Proto，
+    # 由 WAF/ Nginx 注入的头决定（注意当前 Go WAF 会把 XFP 改写为回源 scheme）。
+}
+
+
+# -----------------------------------------------------------------------------
+# 【片段 D】可选：HTTPS 内部源站（18443）
+#
+# 仅当 WAF -> 源站必须走 HTTPS 时启用。auto 模式下，Nginx 终止 TLS 并传入
+# X-Forwarded-Proto: https 时，WAF 会选择 HTTPS 回源端口；也可用
+# SHIELDWAF_UPSTREAM_SCHEME=https 强制。若内部源站只有 HTTP 18080，应设
+# SHIELDWAF_UPSTREAM_SCHEME=http，避免 auto 误选 18443 导致 502。
+# 不要在未验证前把 18443 暴露到公网。
+# -----------------------------------------------------------------------------
+# server {
+#     listen 127.0.0.1:18443 ssl;
+#     server_name example.com www.example.com;
+#
+#     ssl_certificate     /www/server/panel/vhost/cert/example.com/fullchain.pem;
+#     ssl_certificate_key /www/server/panel/vhost/cert/example.com/privkey.pem;
+#     ssl_protocols TLSv1.2 TLSv1.3;
+#
+#     # 其余业务 location 同样从原 vhost 复制。
+# }
+
+
+# -----------------------------------------------------------------------------
+# 【片段 E】可选 fail-open：WAF 不可用时直连内部源站（默认不建议）
+#
+# 安全优先默认行为是 WAF 故障时 Nginx 返回 502（不配置 backup）。
+# 只有在明确接受“WAF 故障期间绕过检测”的可用性取舍时，才使用 backup。
+# proxy_next_upstream 仅在连接错误/超时等场景切换；WAF 正常返回的
+# 403/406 拦截页不会触发切换。
+# -----------------------------------------------------------------------------
+# upstream shieldwaf_sidecar {
+#     server 127.0.0.1:18081 max_fails=2 fail_timeout=10s;
+#     server 127.0.0.1:18080 backup;
+# }
+#
+# location / {
+#     proxy_pass http://shieldwaf_sidecar;
+#     proxy_next_upstream error timeout http_502 http_503 http_504;
+#     proxy_next_upstream_tries 2;
+#     # ...其余头/超时同片段 B
+# }
+
+
+# =============================================================================
+# 启用前检查清单：
+#   [ ] 已备份原 vhost：python3 nginx_sidecar.py backup --file <vhost>
+#   [ ] 内部源站已复制全部 root/PHP/location，且只监听 127.0.0.1:18080/18443
+#   [ ] 公网 server 仍监听 80/443、证书与 SNI 不变，且没有重复 location /
+#   [ ] 全局 map 已放入 http {}
+#   [ ] client_max_body_size 与 SHIELDWAF_BODY_HARD_LIMIT/PHP 限制对齐
+#   [ ] 18081 仅本机可达（防火墙/安全组），WAF 环境变量已配置
+#   [ ] nginx -t 通过；通过后才 nginx -s reload
+#   [ ] 按 deploy/nginx-sidecar/README.md §9 跑测试用例
+# 回滚：
+#   shieldwaf sidecar-disable --apply --restore-vhost <原vhost> --reload
+#   或从 .shieldwaf-sidecar-backup/ 手工恢复后 nginx -t && nginx -s reload
+# =============================================================================

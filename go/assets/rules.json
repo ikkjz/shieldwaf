@@ -1598,5 +1598,305 @@
   "pattern": "(?i)filename[^&]*=(?:[^&]*)(?:\\.\\./|\\.\\.\\\\)",
   "action": "block",
   "cve": null
+ },
+ {
+  "rule_id": "CMS-001",
+  "name": "WordPress load-scripts.php DoS 资源耗尽 (CVE-2018-6389)",
+  "category": "cve",
+  "target": "url",
+  "severity": 3,
+  "pattern": "(?i)/wp-admin/load-scripts\\.php\\?.*(?:c=\\d|load(\\[|%5b))",
+  "action": "block",
+  "cve": "CVE-2018-6389"
+ },
+ {
+  "rule_id": "CMS-002",
+  "name": "WordPress XML-RPC pingback 滥用 / 用户枚举",
+  "category": "cve",
+  "target": "body",
+  "severity": 3,
+  "pattern": "(?i)<methodName>\\s*(?:pingback\\.ping|wp\\.getUsersBlogs)\\s*</methodName>",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-003",
+  "name": "WordPress Duplicator 安装器目录穿越 (CVE-2020-11738)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/wp-content/plugins/duplicator/installer/",
+  "action": "block",
+  "cve": "CVE-2020-11738"
+ },
+ {
+  "rule_id": "CMS-004",
+  "name": "WordPress Contact Form 7 任意文件上传 (CVE-2020-35489)",
+  "category": "cve",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)_wpcf7_files\\b",
+  "action": "block",
+  "cve": "CVE-2020-35489"
+ },
+ {
+  "rule_id": "CMS-005",
+  "name": "WordPress Social Warfare 任意文件写入 RCE (CVE-2019-9978)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)swp_debug=load_options",
+  "action": "block",
+  "cve": "CVE-2019-9978"
+ },
+ {
+  "rule_id": "CMS-006",
+  "name": "WordPress WP Statistics SQL 注入 (CVE-2022-25148)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)wp-statistics/v2/hit.*(?:select|union|sleep|benchmark|extractvalue)",
+  "action": "block",
+  "cve": "CVE-2022-25148"
+ },
+ {
+  "rule_id": "CMS-007",
+  "name": "WordPress 后台主题/插件编辑器入口探测",
+  "category": "cve",
+  "target": "url",
+  "severity": 2,
+  "pattern": "(?i)/wp-admin/(?:theme-editor|plugin-editor|plugin-install)\\.php",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-008",
+  "name": "WordPress REST 用户枚举接口",
+  "category": "cve",
+  "target": "url",
+  "severity": 2,
+  "pattern": "(?i)/wp-json/wp/v2/users",
+  "action": "log",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-009",
+  "name": "Drupal Drupalgeddon2 远程代码执行 (CVE-2018-7600)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)(?:\\[|%5b)(?:%23|#)(?:post_render|pre_render)(?:\\]|%5d)|element_parents=",
+  "action": "block",
+  "cve": "CVE-2018-7600"
+ },
+ {
+  "rule_id": "CMS-010",
+  "name": "Drupal REST RCE (CVE-2019-6340)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)_format=hal_json",
+  "action": "block",
+  "cve": "CVE-2019-6340"
+ },
+ {
+  "rule_id": "CMS-011",
+  "name": "Joomla 反序列化 RCE (CVE-2015-8562)",
+  "category": "cve",
+  "target": "headers",
+  "severity": 5,
+  "pattern": "(?i)\\}\\s*__test\\|O:\\d+:",
+  "action": "block",
+  "cve": "CVE-2015-8562"
+ },
+ {
+  "rule_id": "CMS-012",
+  "name": "ThinkPHP 5.0.x invokefunction RCE",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)think\\\\app/invokefunction",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-013",
+  "name": "ThinkPHP 5.1.x Request/input RCE",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)think\\\\Request/input",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-014",
+  "name": "ThinkPHP 5.0.23 config/get 信息泄露",
+  "category": "cve",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)think\\\\config/get",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-015",
+  "name": "ThinkPHP 模板引擎任意文件写入",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)think\\\\template\\\\driver\\\\file/write",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-016",
+  "name": "ThinkPHP container invokefunction RCE",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)think\\\\container/invokefunction",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-017",
+  "name": "Spring4Shell 类加载器属性绑定 (CVE-2022-22965)",
+  "category": "cve",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)class\\.module\\.classLoader\\.(?:resources|classLoader)",
+  "action": "block",
+  "cve": "CVE-2022-22965"
+ },
+ {
+  "rule_id": "CMS-018",
+  "name": "Shiro rememberMe 反序列化 (CVE-2016-4437)",
+  "category": "cve",
+  "target": "cookie",
+  "severity": 5,
+  "pattern": "(?i)rememberme=[A-Za-z0-9+/]{40,}={0,2}",
+  "action": "block",
+  "cve": "CVE-2016-4437"
+ },
+ {
+  "rule_id": "CMS-019",
+  "name": "Fastjson @type 反序列化利用",
+  "category": "cve",
+  "target": "body",
+  "severity": 5,
+  "pattern": "(?i)\"@type\"\\s*:\\s*\"(?:com\\.sun\\.rowset\\.JdbcRowSetImpl|org\\.apache\\.(?:commons|xalan)|java\\.net\\.Inet4Address)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-020",
+  "name": "Confluence OGNL 注入 RCE (CVE-2022-26134)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)\\$\\{\\(\\#a=|%24%7b%28%23a%3d",
+  "action": "block",
+  "cve": "CVE-2022-26134"
+ },
+ {
+  "rule_id": "CMS-021",
+  "name": "Confluence 模板注入 RCE (CVE-2023-22527)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/template/aui/text-inline\\.vm",
+  "action": "block",
+  "cve": "CVE-2023-22527"
+ },
+ {
+  "rule_id": "CMS-022",
+  "name": "phpMyAdmin 本地文件包含 (CVE-2018-12613)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)target=db_sql\\.php(?:%3f|\\?)(?:%3f|\\?)?(?:/|%2f)",
+  "action": "block",
+  "cve": "CVE-2018-12613"
+ },
+ {
+  "rule_id": "CMS-023",
+  "name": "WebLogic 控制台未授权访问 (CVE-2020-14882)",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/console/css/(?:%252e|\\.\\.|%2e%2e).*console\\.portal|/console/login/LoginForm\\.jsp",
+  "action": "block",
+  "cve": "CVE-2020-14882"
+ },
+ {
+  "rule_id": "CMS-024",
+  "name": "泛微 e-cology BshServlet 远程代码执行",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)bsh\\.servlet\\.BshServlet",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-025",
+  "name": "用友 NC uapws 接口未授权探测",
+  "category": "cve",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/uapws/(?:ws|service)/",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-026",
+  "name": "致远 OA htmlofficeservlet 任意文件上传",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/seeyon/(?:htmlofficeservlet|thirdpartyController)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-027",
+  "name": "DedeCMS 后台模板/文件管理 RCE",
+  "category": "cve",
+  "target": "url",
+  "severity": 5,
+  "pattern": "(?i)/dede/(?:tpl\\.php|article_string_mix\\.php|file_manage_view\\.php|co_do\\.php)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-028",
+  "name": "帝国CMS 后台接口探测",
+  "category": "cve",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/e/admin/(?:ListEnews|LoadData|Ebak|ClassList)\\.php",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-029",
+  "name": "PHPCMS 附件上传接口探测",
+  "category": "cve",
+  "target": "url",
+  "severity": 4,
+  "pattern": "(?i)/index\\.php\\?m=attachment&c=attachment&a=(?:upload|upload_iframe)",
+  "action": "block",
+  "cve": null
+ },
+ {
+  "rule_id": "CMS-030",
+  "name": "WooCommerce 订单/客户接口探测",
+  "category": "cve",
+  "target": "url",
+  "severity": 2,
+  "pattern": "(?i)/wp-json/wc/v3/(?:customers|orders|reports)",
+  "action": "log",
+  "cve": null
  }
 ]

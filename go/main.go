@@ -23,7 +23,7 @@ import (
 )
 
 // Version 由 -ldflags "-X main.Version=..." 覆盖（见 .github/workflows/release.yml）。
-var Version = "2.1.0"
+var Version = "2.35.0"
 
 // ---------------------------------------------------------------- App
 
@@ -34,6 +34,7 @@ type App struct {
 	httpSrv, httpsSrv, adminSrv                      *http.Server
 	stopOnce                                         sync.Once
 	stopCh                                           chan struct{}
+	bgWG                                             sync.WaitGroup
 	httpPortActual, httpsPortActual, adminPortActual int
 }
 
@@ -55,6 +56,7 @@ func ensureToken(cfg Config) string {
 
 // StartApp 启动 HTTP 代理、HTTPS 代理（按 SNI 选证书）与管理 API。
 func StartApp(cfg Config) (*App, error) {
+	cfg.IntegrationMode = normalizeIntegrationMode(cfg.IntegrationMode)
 	st, err := NewStore(cfg)
 	if err != nil {
 		return nil, err
@@ -64,41 +66,73 @@ func StartApp(cfg Config) (*App, error) {
 	a := &App{cfg: cfg, srv: srv, stopCh: make(chan struct{})}
 	srv.shutdown = a.Stop
 
-	httpLn, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.HTTPPort))
+	// 全部端口绑定成功后才开始服务；此前由 StartApp 负责关闭已绑定的监听器。
+	listenHost := cfg.EffectiveListenHost()
+	a.httpLn, err = net.Listen("tcp", net.JoinHostPort(listenHost, strconv.Itoa(cfg.HTTPPort)))
 	if err != nil {
 		return nil, fmt.Errorf("监听 HTTP 端口失败: %w", err)
 	}
-	a.httpLn = httpLn
-	a.httpPortActual = httpLn.Addr().(*net.TCPAddr).Port
-	a.httpSrv = &http.Server{Handler: srv, ReadHeaderTimeout: 15 * time.Second}
-	go func() { _ = a.httpSrv.Serve(httpLn) }()
-
 	if cfg.EnableHTTPS {
-		if httpsLn, err := net.Listen("tcp", fmt.Sprintf("0.0.0.0:%d", cfg.HTTPSPort)); err == nil {
-			a.httpsLn = httpsLn
-			a.httpsPortActual = httpsLn.Addr().(*net.TCPAddr).Port
-			tlsCfg := &tls.Config{GetCertificate: srv.certs.GetCertificate, MinVersion: tls.VersionTLS12}
-			a.httpsSrv = &http.Server{Handler: srv, TLSConfig: tlsCfg, ReadHeaderTimeout: 15 * time.Second}
-			// 在 TLS 握手之前先嗅探 ClientHello 算 JA3/JA4 指纹（fpListener 把字节原样交回）
-			fpLn := &fpListener{Listener: httpsLn, fp: srv.fp}
-			go func() { _ = a.httpsSrv.ServeTLS(fpLn, "", "") }()
+		a.httpsLn, err = net.Listen("tcp", net.JoinHostPort(listenHost, strconv.Itoa(cfg.HTTPSPort)))
+		if err != nil {
+			_ = a.httpLn.Close()
+			return nil, fmt.Errorf("监听 HTTPS 端口失败: %w", err)
 		}
 	}
-
-	adminLn, err := net.Listen("tcp", net.JoinHostPort(cfg.AdminHost, strconv.Itoa(cfg.AdminPort)))
+	a.adminLn, err = net.Listen("tcp", net.JoinHostPort(cfg.AdminHost, strconv.Itoa(cfg.AdminPort)))
 	if err != nil {
-		_ = a.httpSrv.Close()
+		if a.httpsLn != nil {
+			_ = a.httpsLn.Close()
+		}
+		_ = a.httpLn.Close()
 		return nil, fmt.Errorf("监听管理端口失败: %w", err)
 	}
-	a.adminLn = adminLn
-	a.adminPortActual = adminLn.Addr().(*net.TCPAddr).Port
-	a.adminSrv = &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = a.adminSrv.Serve(adminLn) }()
 
-	go srv.certs.RefreshLoop(a.stopCh)
-	go srv.rulepackLoop(a.stopCh)
+	a.httpPortActual = a.httpLn.Addr().(*net.TCPAddr).Port
+	a.httpSrv = &http.Server{Handler: srv, ReadHeaderTimeout: 15 * time.Second}
+	if a.httpsLn != nil {
+		a.httpsPortActual = a.httpsLn.Addr().(*net.TCPAddr).Port
+		tlsCfg := &tls.Config{GetCertificate: srv.certs.GetCertificate, MinVersion: tls.VersionTLS12}
+		a.httpsSrv = &http.Server{Handler: srv, TLSConfig: tlsCfg, ReadHeaderTimeout: 15 * time.Second}
+	}
+	a.adminPortActual = a.adminLn.Addr().(*net.TCPAddr).Port
+	a.adminSrv = &http.Server{Handler: srv.adminHandler(), ReadHeaderTimeout: 10 * time.Second}
+
+	a.bgWG.Add(6)
+	go func() {
+		defer a.bgWG.Done()
+		srv.certs.RefreshLoop(a.stopCh)
+	}()
+	go func() {
+		defer a.bgWG.Done()
+		srv.rulepackLoop(a.stopCh)
+	}()
+	go func() {
+		defer a.bgWG.Done()
+		srv.limit.PersistLoop(a.stopCh)
+	}()
+	go func() {
+		defer a.bgWG.Done()
+		srv.behaviorSeqPersistLoop(a.stopCh)
+	}()
+	go func() {
+		defer a.bgWG.Done()
+		srv.rollupLoop(a.stopCh)
+	}()
+	go func() {
+		defer a.bgWG.Done()
+		srv.maintenanceLoop(a.stopCh)
+	}()
 	_ = os.MkdirAll(filepath.Dir(cfg.PIDFile), 0o700)
 	_ = os.WriteFile(cfg.PIDFile, []byte(strconv.Itoa(os.Getpid())), 0o600)
+
+	go func() { _ = a.httpSrv.Serve(a.httpLn) }()
+	if a.httpsLn != nil {
+		// 在 TLS 握手之前先嗅探 ClientHello 算 JA3/JA4 指纹（fpListener 把字节原样交回）
+		fpLn := &fpListener{Listener: a.httpsLn, fp: srv.fp}
+		go func() { _ = a.httpsSrv.ServeTLS(fpLn, "", "") }()
+	}
+	go func() { _ = a.adminSrv.Serve(a.adminLn) }()
 	return a, nil
 }
 
@@ -113,6 +147,12 @@ func (a *App) Stop() {
 				_ = srv.Shutdown(ctx)
 			}
 		}
+		if a.srv != nil && a.srv.store != nil {
+			a.srv.store.flushWhitelistHits()
+			_ = a.srv.limit.Save()
+			_ = a.srv.SaveBehaviorSeqState()
+		}
+		a.bgWG.Wait()
 		_ = os.Remove(a.cfg.PIDFile)
 	})
 }
@@ -161,6 +201,8 @@ func main() {
 		code = cmdRun()
 	case "status":
 		code = cmdStatus()
+	case "config-check", "check-config":
+		code = cmdConfigCheck()
 	case "stop":
 		code = cmdStop()
 	case "ban":
@@ -185,8 +227,28 @@ func main() {
 		code = cmdRulepackSign(args)
 	case "rulepack-import":
 		code = cmdRulepackImport(args)
+	case "vp-build":
+		code = cmdPatchBuild(args)
+	case "vp-list":
+		code = cmdPatchList()
+	case "vp-delete":
+		code = cmdPatchDelete(args)
+	case "crs-sync":
+		code = cmdCRSSync()
+	case "conflicts":
+		code = cmdConflicts()
+	case "cluster":
+		code = cmdCluster(args)
 	case "rulepack-sync":
 		code = cmdRulepackSync()
+	case "reset-admin-token":
+		code = cmdResetAdminToken()
+	case "backup-create", "backup-encrypt":
+		code = cmdBackupCreate(args)
+	case "backup-restore", "backup-decrypt":
+		code = cmdBackupRestore(args)
+	case "backup-export-masked", "export-masked-config":
+		code = cmdBackupExportMasked(args)
 	case "version", "-v", "--version":
 		fmt.Println("shieldwafd", Version)
 	case "help", "-h", "--help":
@@ -200,7 +262,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Println("用法: shieldwafd <run|status|stop|sites|events|ban|unban|simulate|takeover|restore|watchdog|rulepack-keygen|rulepack-sign|rulepack-import|rulepack-sync|version>")
+	fmt.Println("用法: shieldwafd <run|status|config-check|stop|sites|events|ban|unban|simulate|takeover|restore|watchdog|rulepack-keygen|rulepack-sign|rulepack-import|rulepack-sync|reset-admin-token|backup-create|backup-restore|backup-export-masked|vp-build|vp-list|vp-delete|crs-sync|conflicts|cluster|version>")
 }
 
 // cmdRulepackSync 通过管理 API 触发一次规则包在线同步（POST /api/rulepacks/sync）。
@@ -225,11 +287,16 @@ func cmdRun() int {
 		fmt.Fprintln(os.Stderr, "启动失败:", err)
 		return 1
 	}
-	httpsDesc := "-"
+	httpsDesc := "关闭"
 	if app.httpsSrv != nil {
 		httpsDesc = ":" + strconv.Itoa(app.httpsPortActual)
 	}
-	fmt.Printf("shieldwafd %s 已启动：HTTP :%d  HTTPS %s  管理 API :%d\n", Version, app.httpPortActual, httpsDesc, app.adminPortActual)
+	mode := app.cfg.IntegrationMode
+	if mode == "" {
+		mode = IntegrationTakeover
+	}
+	fmt.Printf("shieldwafd %s 已启动：模式=%s 监听=%s:%d  HTTPS %s  回源协议=%s  管理 API :%d\n",
+		Version, mode, app.cfg.EffectiveListenHost(), app.httpPortActual, httpsDesc, app.cfg.UpstreamScheme, app.adminPortActual)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, os.Interrupt, syscall.SIGTERM)
 	<-sig
@@ -253,6 +320,29 @@ func cmdStatus() int {
 		return 1
 	}
 	fmt.Printf("shieldwafd %v 运行中，已运行 %v 秒\n", ov["version"], ov["uptime"])
+	// 旧版本 overview 可能没有集成模式字段，缺失时容错跳过。
+	if _, ok := ov["integration_mode"]; ok {
+		mode, _ := ov["integration_mode"].(string)
+		if mode == "" {
+			mode = IntegrationTakeover
+		}
+		host, _ := ov["listen_host"].(string)
+		if host == "" {
+			host = "0.0.0.0"
+		}
+		scheme, _ := ov["upstream_scheme"].(string)
+		if scheme == "" {
+			scheme = "auto"
+		}
+		httpPort, httpsPort := "-", "-"
+		if wl, ok := ov["waf_listen"].(map[string]any); ok {
+			httpPort = fmt.Sprint(wl["http"])
+			if wl["https"] != nil {
+				httpsPort = fmt.Sprint(wl["https"])
+			}
+		}
+		fmt.Printf("  集成模式=%s 监听=%s:%s HTTPS=%s 回源协议=%s\n", mode, host, httpPort, httpsPort, scheme)
+	}
 	fmt.Printf("  站点 %v 个，受保护 %v 个，已接管 %v 个\n", ov["sites_total"], ov["sites_protected"], ov["taken_over"])
 	fmt.Printf("  规则 %v / %v 启用\n", ov["rules_enabled"], ov["rules_total"])
 	fmt.Printf("  今日事件 %v，拦截 %v，封禁中 IP %v\n", ov["events_today"], ov["blocked_today"], ov["bans_active"])
@@ -352,6 +442,10 @@ func cmdEvents(args []string) int {
 
 func cmdTakeover() int {
 	cfg := LoadConfig()
+	if cfg.IsSidecar() {
+		fmt.Fprintln(os.Stderr, "当前为 nginx-sidecar 模式；如需接管模式请设置 SHIELDWAF_INTEGRATION_MODE=takeover 后重试，应急恢复仍可用 restore")
+		return 1
+	}
 	changed, skipped, err := Takeover(cfg.VhostDir, cfg.UpHTTPPort, cfg.UpHTTPSPort)
 	if err != nil {
 		fmt.Println("takeover failed:", err)
@@ -479,4 +573,74 @@ func boolCode(v map[string]any) int {
 		}
 	}
 	return 1
+}
+
+// ---------------------------------------------------------------- v2.35 CLI
+
+// cmdPatchBuild 通过管理接口保存并构建一个虚拟补丁（文件为 virtualPatch JSON）。
+func cmdPatchBuild(args []string) int {
+	if len(args) < 1 {
+		fmt.Println("用法: vp-build <patch.json>")
+		return 2
+	}
+	data, err := os.ReadFile(args[0])
+	if err != nil {
+		fmt.Println(err)
+		return 1
+	}
+	var p map[string]any
+	if err := json.Unmarshal(data, &p); err != nil {
+		fmt.Println("patch.json 不是合法 JSON:", err)
+		return 1
+	}
+	res, err := adminCall("POST", "/api/patches/save", map[string]any{"patch": p})
+	fmt.Println(mustJSON(res, err))
+	return boolCode(res)
+}
+
+func cmdPatchList() int {
+	res, err := adminCall("GET", "/api/patches", nil)
+	fmt.Println(mustJSON(res, err))
+	return boolCode(res)
+}
+
+func cmdPatchDelete(args []string) int {
+	if len(args) < 1 {
+		fmt.Println("用法: vp-delete <patch-id>")
+		return 2
+	}
+	res, err := adminCall("POST", "/api/patches/delete", map[string]any{"id": args[0]})
+	fmt.Println(mustJSON(res, err))
+	return boolCode(res)
+}
+
+func cmdCRSSync() int {
+	res, err := adminCall("POST", "/api/crs/online/sync", map[string]any{})
+	fmt.Println(mustJSON(res, err))
+	return boolCode(res)
+}
+
+func cmdConflicts() int {
+	res, err := adminCall("GET", "/api/conflicts", nil)
+	fmt.Println(mustJSON(res, err))
+	return boolCode(res)
+}
+
+func cmdCluster(args []string) int {
+	sub := "overview"
+	if len(args) > 0 {
+		sub = args[0]
+	}
+	switch sub {
+	case "overview":
+		res, err := adminCall("GET", "/api/cluster/overview", nil)
+		fmt.Println(mustJSON(res, err))
+		return boolCode(res)
+	case "push":
+		res, err := adminCall("POST", "/api/cluster/push_policy", map[string]any{})
+		fmt.Println(mustJSON(res, err))
+		return boolCode(res)
+	}
+	fmt.Println("用法: cluster [overview|push]")
+	return 2
 }

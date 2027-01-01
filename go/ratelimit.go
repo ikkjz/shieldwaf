@@ -1,13 +1,14 @@
 package main
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
 
 type bucket struct {
 	tokens float64
-	last   float64 // unix nanos
+	last   float64 // unix seconds
 }
 
 // RateLimiter：令牌桶（CC）+ 滑动窗口计数（登录爆破、超限次数）。
@@ -16,6 +17,9 @@ type RateLimiter struct {
 	buckets map[string]*bucket
 	hits    map[string][]int64
 	maxKeys int
+
+	path  string
+	dirty bool
 }
 
 func NewRateLimiter() *RateLimiter {
@@ -48,6 +52,7 @@ func (l *RateLimiter) Allow(key string, rate, burst float64) bool {
 	}
 	b.tokens = tokens - 1.0
 	b.last = now
+	l.dirty = true
 	return true
 }
 
@@ -66,6 +71,7 @@ func (l *RateLimiter) Hit(key string, windowSeconds float64) int {
 	}
 	kept = append(kept, now)
 	l.hits[key] = kept
+	l.dirty = true
 	if len(l.hits) > l.maxKeys {
 		l.pruneLocked(float64(now) / 1e9)
 	}
@@ -91,6 +97,51 @@ func (l *RateLimiter) Reset(key string) {
 	defer l.mu.Unlock()
 	delete(l.buckets, key)
 	delete(l.hits, key)
+	l.dirty = true
+}
+
+// ResetIP 删除某个 IP 在所有 host/规则维度上的限流状态。
+// 返回被清除的键数量；调用方应随后 Save 持久化。
+func (l *RateLimiter) ResetIP(ip string) int {
+	if ip == "" {
+		return 0
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	n := 0
+	for key := range l.buckets {
+		if rateKeyMatchesIP(key, ip) {
+			delete(l.buckets, key)
+			n++
+		}
+	}
+	for key := range l.hits {
+		if rateKeyMatchesIP(key, ip) {
+			delete(l.hits, key)
+			n++
+		}
+	}
+	if n > 0 {
+		l.dirty = true
+	}
+	return n
+}
+
+// rateKeyMatchesIP 同时匹配令牌桶键 `ip|host` 与滑动窗口键
+// `cc|ip|host`、`login|ip|host`，并避免 10.0.0.1 误匹配 10.0.0.10。
+func rateKeyMatchesIP(key, ip string) bool {
+	if ip == "" {
+		return false
+	}
+	if strings.HasPrefix(key, ip+"|") {
+		return true
+	}
+	for _, part := range strings.Split(key, "|") {
+		if part == ip {
+			return true
+		}
+	}
+	return false
 }
 
 func (l *RateLimiter) pruneLocked(now float64) {

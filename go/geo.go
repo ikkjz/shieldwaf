@@ -2,25 +2,23 @@ package main
 
 import (
 	"bufio"
-	"encoding/binary"
 	"net/netip"
 	"os"
+	"sort"
 	"strings"
 )
 
-// GeoDB 是极简离线地域库：只支持 IPv4 的 CIDR → 国家码 映射。
-// 数据文件每行：`1.0.0.0/24 CN`（也接受逗号/制表符分隔、或 `CN 1.0.0.0/24` 顺序）。
+// GeoDB stores only the prefix lengths present in each address family.
 type GeoDB struct {
-	byPrefix map[prefixKey]string
-	count    int
+	byPrefix map[netip.Prefix]string
+	v4, v6   []int
 }
 
-type prefixKey struct {
-	net  uint32
-	bits int
-}
+func NewGeoDB() *GeoDB { return &GeoDB{} }
 
-func NewGeoDB() *GeoDB { return &GeoDB{byPrefix: map[prefixKey]string{}} }
+func validCountryCode(cc string) bool {
+	return len(cc) == 2 && cc[0] >= 'A' && cc[0] <= 'Z' && cc[1] >= 'A' && cc[1] <= 'Z'
+}
 
 func (g *GeoDB) LoadFile(path string) (int, error) {
 	f, err := os.Open(path)
@@ -30,13 +28,15 @@ func (g *GeoDB) LoadFile(path string) (int, error) {
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 4*1024*1024)
-	n := 0
+	next := GeoDB{byPrefix: make(map[netip.Prefix]string)}
+	sep := strings.NewReplacer(",", " ", ";", " ")
+	var lengths [2][129]bool
 	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
+		line, _, _ := strings.Cut(sc.Text(), "#")
+		if line == "" {
 			continue
 		}
-		line = strings.NewReplacer(",", " ", "\t", " ", ";", " ").Replace(line)
+		line = sep.Replace(line)
 		fields := strings.Fields(line)
 		cidr, cc := "", ""
 		for _, f := range fields {
@@ -46,38 +46,53 @@ func (g *GeoDB) LoadFile(path string) (int, error) {
 				cc = strings.ToUpper(f)
 			}
 		}
-		if cidr == "" || cc == "" {
+		if cidr == "" || !validCountryCode(cc) {
 			continue
 		}
 		p, err := netip.ParsePrefix(cidr)
-		if err != nil || !p.Addr().Is4() {
+		if err != nil {
 			continue
 		}
-		bits := p.Bits()
-		net4 := binary.BigEndian.Uint32(p.Masked().Addr().AsSlice())
-		g.byPrefix[prefixKey{net4, bits}] = cc
-		n++
+		if p.Addr().Is4In6() && p.Bits() >= 96 {
+			p = netip.PrefixFrom(p.Addr().Unmap(), p.Bits()-96)
+		}
+		next.byPrefix[p.Masked()] = cc
+		family, list := 0, &next.v4
+		if p.Addr().Is6() {
+			family, list = 1, &next.v6
+		}
+		if !lengths[family][p.Bits()] {
+			lengths[family][p.Bits()] = true
+			*list = append(*list, p.Bits())
+		}
 	}
-	g.count = n
-	return n, nil
+	if err := sc.Err(); err != nil {
+		return 0, err
+	}
+	sort.Sort(sort.Reverse(sort.IntSlice(next.v4)))
+	sort.Sort(sort.Reverse(sort.IntSlice(next.v6)))
+	*g = next
+	return g.Count(), nil
 }
 
-func (g *GeoDB) Count() int { return g.count }
+func (g *GeoDB) Count() int { return len(g.byPrefix) }
 
-// Lookup 返回 IPv4 地址所属国家码（无数据返回 ""）。
+// Lookup uses longest-prefix match; unknown addresses never get a guessed location.
 func (g *GeoDB) Lookup(ip string) string {
-	addr, err := netip.ParseAddr(ip)
-	if err != nil || !addr.Is4() {
+	if g == nil {
 		return ""
 	}
-	b := addr.As4()
-	v := binary.BigEndian.Uint32(b[:])
-	for bits := 32; bits >= 0; bits-- {
-		mask := uint32(0)
-		if bits > 0 {
-			mask = ^uint32(0) << (32 - bits)
-		}
-		if cc, ok := g.byPrefix[prefixKey{v & mask, bits}]; ok {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ""
+	}
+	addr = addr.Unmap()
+	lengths := g.v4
+	if addr.Is6() {
+		lengths = g.v6
+	}
+	for _, bits := range lengths {
+		if cc := g.byPrefix[netip.PrefixFrom(addr, bits).Masked()]; cc != "" {
 			return cc
 		}
 	}

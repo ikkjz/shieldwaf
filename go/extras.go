@@ -334,12 +334,15 @@ func (s *Server) rulepackLoop(stop <-chan struct{}) {
 func (s *Server) screenData() map[string]any {
 	now := float64(time.Now().Unix())
 	since := now - 3600
+	feed := s.store.Events(EventFilter{Limit: 40, geo: s.geo})
 	return map[string]any{
+		"latency":    s.latencySnapshot(time.Now()),
 		"overview":   s.overview(),
 		"hourly":     s.store.HourlyStats(24),
 		"top_rules":  s.store.TopRules(since, 8),
 		"top_ips":    s.store.TopIPs(since, 8),
-		"events":     s.store.Events(EventFilter{Limit: 40}),
+		"events":     feed,
+		"geo_ready":  s.geoCount() > 0,
 		"mirror":     s.mirrorStats(),
 		"federation": s.fedStats(),
 	}

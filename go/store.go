@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -57,14 +58,38 @@ type Event struct {
 	Status   int     `json:"status"`
 	UA       string  `json:"ua"`
 	Detail   string  `json:"detail"`
+	Country  string  `json:"country,omitempty"`
 }
 
 type Whitelist struct {
-	ID        int     `json:"id"`
-	Kind      string  `json:"kind"` // ip / path / rule
-	Value     string  `json:"value"`
-	Note      string  `json:"note"`
-	CreatedAt float64 `json:"created_at"`
+	ID           int            `json:"id"`
+	Kind         string         `json:"kind"` // ip / path / rule / param / field
+	Value        string         `json:"value"`
+	Note         string         `json:"note"`
+	CreatedAt    float64        `json:"created_at"`
+	PathPrefix   string         `json:"path_prefix,omitempty"`
+	ParamName    string         `json:"param_name,omitempty"`
+	FieldName    string         `json:"field_name,omitempty"`
+	Location     string         `json:"location,omitempty"` // query / body / json / form / multipart
+	RuleID       string         `json:"rule_id,omitempty"`
+	ValuePattern string         `json:"value_pattern,omitempty"`
+	ValueRegex   *regexp.Regexp `json:"-"`
+
+	// 命中统计由 whitelist_hits.json 合并到 API 输出，不写入 whitelist.json。
+	HitCount    int64   `json:"hit_count,omitempty"`
+	LastHitAt   float64 `json:"last_hit_at,omitempty"`
+	LastHitPath string  `json:"last_hit_path,omitempty"`
+	LastHitRule string  `json:"last_hit_rule,omitempty"`
+	LastHitIP   string  `json:"last_hit_ip,omitempty"`
+}
+
+type WhitelistHit struct {
+	ID         int     `json:"id"`
+	Count      int64   `json:"count"`
+	LastHitAt  float64 `json:"last_hit_at"`
+	LastPath   string  `json:"last_path,omitempty"`
+	LastRuleID string  `json:"last_rule_id,omitempty"`
+	LastIP     string  `json:"last_ip,omitempty"`
 }
 
 type compiledRule struct {
@@ -89,13 +114,23 @@ type Store struct {
 
 	bans      map[string]*Ban
 	events    []Event
+	eventHead int // logical oldest event once the buffer wraps
 	nextEvent int64
 
 	whitelist []Whitelist
 	nextWLID  int
+	wlHits    map[int]*WhitelistHit
 
-	sites       map[string]string
-	eventWrites int
+	sites          map[string]string
+	eventWrites    int
+	lastWlHitFlush time.Time
+
+	// v2.33：按小时累计的长期统计（stats_hourly.json）
+	rollup      map[int64]*rollupBucket
+	rollupDirty bool
+
+	secretKey       []byte
+	secretKeyLoaded bool
 }
 
 // NewStore 读取数据目录（不存在则创建并写入默认值）。
@@ -109,6 +144,8 @@ func NewStore(cfg Config) (*Store, error) {
 		overrides: map[string]override{},
 		bans:      map[string]*Ban{},
 		sites:     map[string]string{},
+		wlHits:    map[int]*WhitelistHit{},
+		rollup:    map[int64]*rollupBucket{},
 	}
 	s.builtin = loadBuiltinRules()
 
@@ -118,12 +155,22 @@ func NewStore(cfg Config) (*Store, error) {
 		s.settings[k] = v
 	}
 	var saved map[string]string
+	migratedSecret := false
 	if readJSON(s.path("settings.json"), &saved) {
-		for k, v := range saved {
-			if _, ok := def[k]; ok {
-				s.settings[k] = v
+		decrypted := s.decryptSettingsFromDisk(saved)
+		for k, v := range decrypted {
+			if _, ok := def[k]; !ok {
+				continue
 			}
+			if isSensitiveSettingKey(k) && saved[k] != "" && !strings.HasPrefix(saved[k], secretCipherPrefix) {
+				migratedSecret = true
+			}
+			s.settings[k] = v
 		}
+	}
+	if migratedSecret {
+		// 首次启动时把旧明文敏感字段原地迁移为 AES-GCM 密文；内存中仍为明文供运行时使用。
+		_ = writeFileJSON(s.path("settings.json"), s.encryptSettingsForDisk(s.settings))
 	}
 	var custom []Rule
 	if readJSON(s.path("rules_custom.json"), &custom) {
@@ -140,11 +187,30 @@ func NewStore(cfg Config) (*Store, error) {
 				s.bans[b.IP] = &b
 			}
 		}
+		if len(s.bans) != len(bans) {
+			// 启动时清理已过期封禁，避免 bans.json 无限累积；写入失败不阻断启动。
+			_ = writeFileJSON(s.path("bans.json"), s.bansSliceLocked())
+		}
 	}
 	if readJSON(s.path("whitelist.json"), &s.whitelist) {
-		for _, w := range s.whitelist {
+		for i := range s.whitelist {
+			w := &s.whitelist[i]
 			if w.ID > s.nextWLID {
 				s.nextWLID = w.ID
+			}
+			if (w.Kind == "param" || w.Kind == "field") && w.ValuePattern != "" {
+				if re, err := regexp.Compile(w.ValuePattern); err == nil {
+					w.ValueRegex = re
+				}
+			}
+		}
+	}
+	var wlHits []WhitelistHit
+	if readJSON(s.path("whitelist_hits.json"), &wlHits) {
+		for i := range wlHits {
+			h := wlHits[i]
+			if h.ID > 0 {
+				s.wlHits[h.ID] = &h
 			}
 		}
 	}
@@ -152,6 +218,7 @@ func NewStore(cfg Config) (*Store, error) {
 		s.sites = map[string]string{}
 	}
 	s.loadEvents()
+	s.loadRollup()
 	s.rebuildLocked()
 	return s, nil
 }
@@ -184,33 +251,66 @@ func writeFileJSON(path string, v any) error {
 // ---------------------------------------------------------------- events
 
 func (s *Store) loadEvents() {
-	f, err := os.Open(s.path("events.jsonl"))
+	s.loadEventFile(s.path("events.jsonl.1"))
+	s.loadEventFile(s.path("events.jsonl"))
+	// Sanitize only the retained window, including older log formats.
+	for i := range s.events {
+		s.events[i] = redactEvent(s.events[i])
+	}
+}
+
+func (s *Store) loadEventFile(path string) {
+	f, err := os.Open(path)
 	if err != nil {
 		return
 	}
 	defer f.Close()
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 64*1024), 1024*1024)
-	var all []Event
 	for sc.Scan() {
 		line := sc.Bytes()
 		var e Event
 		if json.Unmarshal(line, &e) != nil {
 			continue
 		}
-		all = append(all, e)
+		e.Country = ""
+		s.rememberEvent(e)
 		if e.ID > s.nextEvent {
 			s.nextEvent = e.ID
 		}
 	}
-	if len(all) > maxEventsInMemory {
-		all = all[len(all)-maxEventsInMemory:]
+}
+
+func (s *Store) rememberEvent(e Event) {
+	if len(s.events) < maxEventsInMemory {
+		if len(s.events) == cap(s.events) {
+			limit := min(max(64, 2*len(s.events)), maxEventsInMemory)
+			next := make([]Event, len(s.events), limit)
+			copy(next, s.events)
+			s.events = next
+		}
+		s.events = append(s.events, e)
+		return
 	}
-	s.events = all
+	s.events[s.eventHead] = e
+	s.eventHead++
+	if s.eventHead == maxEventsInMemory {
+		s.eventHead = 0
+	}
+}
+
+func (s *Store) eventAt(i int) Event {
+	i += s.eventHead
+	if i >= len(s.events) {
+		i -= len(s.events)
+	}
+	return s.events[i]
 }
 
 // AddEvent 写一条事件（内存环形 + 追加 events.jsonl）。
 func (s *Store) AddEvent(e Event) Event {
+	e.Country = ""
+	e = redactEvent(e)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.nextEvent++
@@ -218,9 +318,10 @@ func (s *Store) AddEvent(e Event) Event {
 	if e.Ts == 0 {
 		e.Ts = float64(time.Now().UnixNano()) / 1e9
 	}
-	s.events = append(s.events, e)
-	if len(s.events) > maxEventsInMemory {
-		s.events = s.events[len(s.events)-maxEventsInMemory:]
+	s.rememberEvent(e)
+	s.rollupAdd(e)
+	if s.eventWrites%64 == 0 && s.rollupDirty {
+		s.flushRollupLocked()
 	}
 	if line, err := json.Marshal(e); err == nil {
 		path := s.path("events.jsonl")
@@ -251,26 +352,37 @@ func eventLogMaxBytes() int64 {
 }
 
 type EventFilter struct {
-	Limit  int
-	IP     string
-	Rule   string
-	Action string
-	Host   string
+	Limit    int
+	IP       string
+	Rule     string
+	Action   string
+	Host     string
+	Category string
+	Status   int
+	Since    int64
+	Until    int64
+	Country  string
+	URI      string
+	ExactURI bool
+	UA       string
+	geo      *GeoDB
 }
 
 func (s *Store) Events(f EventFilter) []Event {
+	return s.filteredEvents(f, 1000)
+}
+
+func (s *Store) filteredEvents(f EventFilter, maxLimit int) []Event {
+	// Only redacted events enter the ring, both on append and at startup.
 	s.mu.RLock()
-	defer s.mu.RUnlock()
 	limit := f.Limit
-	if limit <= 0 || limit > 1000 {
+	if limit <= 0 {
 		limit = 100
-		if f.Limit > 1000 {
-			limit = 1000
-		}
 	}
+	limit = min(limit, maxLimit, len(s.events))
 	out := make([]Event, 0, limit)
 	for i := len(s.events) - 1; i >= 0 && len(out) < limit; i-- {
-		e := s.events[i]
+		e := s.eventAt(i)
 		if f.IP != "" && e.IP != f.IP {
 			continue
 		}
@@ -280,10 +392,37 @@ func (s *Store) Events(f EventFilter) []Event {
 		if f.Action != "" && e.Action != f.Action {
 			continue
 		}
-		if f.Host != "" && e.Host != f.Host {
+		if f.Host != "" && !strings.EqualFold(e.Host, f.Host) {
 			continue
 		}
+		if f.Category != "" && e.Category != f.Category ||
+			f.Status != 0 && e.Status != f.Status ||
+			f.Since != 0 && e.Ts < float64(f.Since) ||
+			f.Until != 0 && e.Ts >= float64(f.Until) {
+			continue
+		}
+		if f.URI != "" {
+			if f.ExactURI && (e.Path == "" || cleanPathForGrouping(e.Path) != f.URI) ||
+				!f.ExactURI && !strings.Contains(e.Path, f.URI) {
+				continue
+			}
+		}
+		if f.UA != "" && !strings.Contains(e.UA, f.UA) {
+			continue
+		}
+		if f.Country != "" {
+			e.Country = f.geo.Lookup(e.IP)
+			if e.Country != f.Country {
+				continue
+			}
+		}
 		out = append(out, e)
+	}
+	s.mu.RUnlock()
+	if f.Country == "" && f.geo != nil {
+		for i := range out {
+			out[i].Country = f.geo.Lookup(out[i].IP)
+		}
 	}
 	return out
 }
@@ -303,6 +442,52 @@ func (s *Store) CountEvents(since float64, action string) int {
 		n++
 	}
 	return n
+}
+
+// EventSummary 聚合时间窗口内的事件维度，供面板概览和可观测性接口使用。
+type EventSummary struct {
+	Since      float64        `json:"since"`
+	Total      int            `json:"total"`
+	ByAction   map[string]int `json:"by_action"`
+	ByCategory map[string]int `json:"by_category"`
+	ByHost     map[string]int `json:"by_host"`
+	ByStatus   map[string]int `json:"by_status"`
+}
+
+func eventSummaryKey(v string) string {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return "unknown"
+	}
+	return v
+}
+
+func addEventSummaryCount(m map[string]int, key string) {
+	m[eventSummaryKey(key)]++
+}
+
+// EventSummary 统计 since 之后的事件按动作、类别、Host 和状态码分布。
+func (s *Store) EventSummary(since float64) EventSummary {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := EventSummary{
+		Since:      since,
+		ByAction:   map[string]int{},
+		ByCategory: map[string]int{},
+		ByHost:     map[string]int{},
+		ByStatus:   map[string]int{},
+	}
+	for _, e := range s.events {
+		if e.Ts < since {
+			continue
+		}
+		out.Total++
+		addEventSummaryCount(out.ByAction, e.Action)
+		addEventSummaryCount(out.ByCategory, e.Category)
+		addEventSummaryCount(out.ByHost, e.Host)
+		addEventSummaryCount(out.ByStatus, strconv.Itoa(e.Status))
+	}
+	return out
 }
 
 type hourBucket struct {
@@ -331,11 +516,29 @@ func (s *Store) HourlyStats(hours int) []hourBucket {
 			b.Blocked++
 		}
 	}
+	// v2.33：叠加按小时持久化的长期统计（stats_hourly.json）。同一小时取两者中较大的计数：
+	// rollup 记录了所有 AddEvent（包括已滚出内存环的旧事件），通常 ≥ 内存计数。
+	for hour, rb := range s.rollup {
+		if hour*3600 < since || rb == nil {
+			continue
+		}
+		b := agg[hour]
+		if b == nil {
+			b = &hourBucket{Hour: hour}
+			agg[hour] = b
+		}
+		if rb.Total > b.Total {
+			b.Total = rb.Total
+		}
+		if rb.Blocked > b.Blocked {
+			b.Blocked = rb.Blocked
+		}
+	}
 	out := make([]hourBucket, 0, len(agg))
 	for _, b := range agg {
 		out = append(out, *b)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Hour < out[j].Hour })
+	sortHourBuckets(out)
 	return out
 }
 
@@ -398,6 +601,61 @@ func (s *Store) TopIPs(since float64, limit int) []ipCount {
 	return out
 }
 
+type pathCount struct {
+	Path     string `json:"path"`
+	Template string `json:"template,omitempty"`
+	Count    int    `json:"count"`
+	Blocked  int    `json:"blocked"`
+}
+
+// TopPaths 按路径统计事件。normalizeMode 为 numeric/numeric_uuid 时，
+// 数字或 UUID 路径段会聚合为模板；原始事件中的 path 字段不会被改写。
+func (s *Store) TopPaths(since float64, limit int, normalizeMode string) []pathCount {
+	customRules := pathTemplateRulesForRaw(s.Setting(pathCustomRulesSetting))
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	normalizeMode = strings.ToLower(strings.TrimSpace(normalizeMode))
+	normalize := normalizeMode != "" && normalizeMode != pathNormOff
+	agg := map[string]*pathCount{}
+	for i := range s.events {
+		e := s.eventAt(i)
+		if e.Ts < since || e.Path == "" {
+			continue
+		}
+		exact := cleanPathForGrouping(e.Path)
+		key := exact
+		template := ""
+		if normalize {
+			template = normalizePathTemplateWithRules(exact, normalizeMode, customRules)
+			key = template
+		}
+		pc := agg[key]
+		if pc == nil {
+			pc = &pathCount{Path: exact, Template: template}
+			agg[key] = pc
+		}
+		pc.Count++
+		switch e.Action {
+		case "block", "ban", "rate", "cc":
+			pc.Blocked++
+		}
+	}
+	out := make([]pathCount, 0, len(agg))
+	for _, pc := range agg {
+		out = append(out, *pc)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].Path < out[j].Path
+	})
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out
+}
+
 // ---------------------------------------------------------------- settings
 
 func (s *Store) Setting(key string) string {
@@ -452,7 +710,7 @@ func (s *Store) SetSetting(key, value string) error {
 		cp[k] = v
 	}
 	s.mu.Unlock()
-	return writeFileJSON(s.path("settings.json"), cp)
+	return writeFileJSON(s.path("settings.json"), s.encryptSettingsForDisk(cp))
 }
 
 // ---------------------------------------------------------------- rules
@@ -684,12 +942,91 @@ func (s *Store) Whitelist() []Whitelist {
 	defer s.mu.RUnlock()
 	out := make([]Whitelist, len(s.whitelist))
 	copy(out, s.whitelist)
+	for i := range out {
+		if h := s.wlHits[out[i].ID]; h != nil {
+			out[i].HitCount = h.Count
+			out[i].LastHitAt = h.LastHitAt
+			out[i].LastHitPath = h.LastPath
+			out[i].LastHitRule = h.LastRuleID
+			out[i].LastHitIP = h.LastIP
+		}
+	}
 	return out
+}
+
+// WhitelistHits 返回按命中次数降序排列的豁免命中统计。
+func (s *Store) WhitelistHits() []WhitelistHit {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]WhitelistHit, 0, len(s.wlHits))
+	for _, h := range s.wlHits {
+		out = append(out, *h)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Count != out[j].Count {
+			return out[i].Count > out[j].Count
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// RecordWhitelistHit 记录一次豁免命中。计数先在内存更新，最多每 5 秒落盘一次，
+// 避免高频请求在请求路径上同步写文件。
+func (s *Store) RecordWhitelistHit(id int, path, ruleID, ip string) {
+	if id <= 0 {
+		return
+	}
+	now := float64(time.Now().UnixNano()) / 1e9
+	s.mu.Lock()
+	h, ok := s.wlHits[id]
+	if !ok {
+		h = &WhitelistHit{ID: id}
+		s.wlHits[id] = h
+	}
+	h.Count++
+	h.LastHitAt = now
+	if path != "" {
+		h.LastPath = path
+	}
+	if ruleID != "" {
+		h.LastRuleID = ruleID
+	}
+	if ip != "" {
+		h.LastIP = ip
+	}
+	flush := time.Since(s.lastWlHitFlush) >= 5*time.Second
+	if flush {
+		s.lastWlHitFlush = time.Now()
+	}
+	s.mu.Unlock()
+	if flush {
+		s.flushWhitelistHits()
+	}
+}
+
+func (s *Store) flushWhitelistHits() {
+	s.mu.RLock()
+	out := make([]WhitelistHit, 0, len(s.wlHits))
+	for _, h := range s.wlHits {
+		out = append(out, *h)
+	}
+	s.mu.RUnlock()
+	_ = writeFileJSON(s.path("whitelist_hits.json"), out)
+}
+
+// ResetWhitelistHits 清空豁免命中计数并持久化。
+func (s *Store) ResetWhitelistHits() {
+	s.mu.Lock()
+	s.wlHits = map[int]*WhitelistHit{}
+	s.lastWlHitFlush = time.Now()
+	s.mu.Unlock()
+	s.flushWhitelistHits()
 }
 
 func (s *Store) AddWhitelist(kind, value, note string) (Whitelist, error) {
 	if kind != "ip" && kind != "path" && kind != "rule" {
-		return Whitelist{}, errors.New("kind 只能是 ip/path/rule")
+		return Whitelist{}, errors.New("kind 只能是 ip/path/rule；URL/body 字段豁免请使用 AddParamWhitelist 或 AddFieldWhitelist")
 	}
 	if strings.TrimSpace(value) == "" {
 		return Whitelist{}, errors.New("value 必填")
@@ -708,15 +1045,126 @@ func (s *Store) AddWhitelist(kind, value, note string) (Whitelist, error) {
 	return w, nil
 }
 
+// AddParamWhitelist 新增 URL query 参数级规则豁免。
+// pathPrefix 支持精确路径（/api/search）或段前缀（/api/*）；paramName 为参数名；
+// ruleID 为要跳过的规则 ID，"*" 表示跳过该参数命中的全部规则（需谨慎）；
+// valuePattern 可选，仅当参数值匹配该正则时豁免。
+func (s *Store) AddParamWhitelist(pathPrefix, paramName, ruleID, valuePattern, note string) (Whitelist, error) {
+	pathPrefix = strings.TrimSpace(pathPrefix)
+	paramName = strings.TrimSpace(paramName)
+	ruleID = strings.TrimSpace(ruleID)
+	valuePattern = strings.TrimSpace(valuePattern)
+	if pathPrefix == "" || !strings.HasPrefix(pathPrefix, "/") {
+		return Whitelist{}, errors.New("path_prefix 必须是以 / 开头的路径或 /prefix/*")
+	}
+	if paramName == "" || strings.ContainsAny(paramName, "=&") {
+		return Whitelist{}, errors.New("param_name 无效")
+	}
+	if ruleID == "" {
+		return Whitelist{}, errors.New("rule_id 必填；如需豁免全部规则请显式传 *")
+	}
+	var re *regexp.Regexp
+	if valuePattern != "" {
+		var err error
+		re, err = regexp.Compile(valuePattern)
+		if err != nil {
+			return Whitelist{}, errors.New("value_pattern 正则无效: " + err.Error())
+		}
+	}
+	canonical := fmt.Sprintf("param:%s:%s:%s", pathPrefix, paramName, ruleID)
+	if valuePattern != "" {
+		canonical += ":" + valuePattern
+	}
+
+	s.mu.Lock()
+	s.nextWLID++
+	w := Whitelist{
+		ID: s.nextWLID, Kind: "param", Value: canonical, Note: note,
+		CreatedAt:  float64(time.Now().Unix()),
+		PathPrefix: pathPrefix, ParamName: paramName, RuleID: ruleID,
+		ValuePattern: valuePattern, ValueRegex: re,
+	}
+	s.whitelist = append(s.whitelist, w)
+	cp := make([]Whitelist, len(s.whitelist))
+	copy(cp, s.whitelist)
+	s.mu.Unlock()
+	writeFileJSON(s.path("whitelist.json"), cp)
+	return w, nil
+}
+
+// AddFieldWhitelist 新增请求字段级规则豁免。
+// location 支持 query、body（按 Content-Type 自动解析）、json、form、multipart；
+// fieldName 对 JSON 支持点号嵌套路径，例如 user.content。
+func (s *Store) AddFieldWhitelist(location, pathPrefix, fieldName, ruleID, valuePattern, note string) (Whitelist, error) {
+	location = strings.ToLower(strings.TrimSpace(location))
+	if location == "" {
+		location = "body"
+	}
+	switch location {
+	case "query", "body", "json", "form", "multipart", "urlencoded":
+		if location == "urlencoded" {
+			location = "form"
+		}
+	default:
+		return Whitelist{}, errors.New("location 只能是 query/body/json/form/multipart")
+	}
+	pathPrefix = strings.TrimSpace(pathPrefix)
+	fieldName = strings.TrimSpace(fieldName)
+	ruleID = strings.TrimSpace(ruleID)
+	valuePattern = strings.TrimSpace(valuePattern)
+	if pathPrefix == "" || !strings.HasPrefix(pathPrefix, "/") {
+		return Whitelist{}, errors.New("path_prefix 必须是以 / 开头的路径或 /prefix/*")
+	}
+	if fieldName == "" || strings.ContainsAny(fieldName, "=&") {
+		return Whitelist{}, errors.New("field_name 无效")
+	}
+	if ruleID == "" {
+		return Whitelist{}, errors.New("rule_id 必填；如需豁免全部规则请显式传 *")
+	}
+	var re *regexp.Regexp
+	if valuePattern != "" {
+		var err error
+		re, err = regexp.Compile(valuePattern)
+		if err != nil {
+			return Whitelist{}, errors.New("value_pattern 正则无效: " + err.Error())
+		}
+	}
+	canonical := fmt.Sprintf("field:%s:%s:%s:%s", location, pathPrefix, fieldName, ruleID)
+	if valuePattern != "" {
+		canonical += ":" + valuePattern
+	}
+
+	s.mu.Lock()
+	s.nextWLID++
+	w := Whitelist{
+		ID: s.nextWLID, Kind: "field", Value: canonical, Note: note,
+		CreatedAt:  float64(time.Now().Unix()),
+		PathPrefix: pathPrefix, FieldName: fieldName, Location: location, RuleID: ruleID,
+		ValuePattern: valuePattern, ValueRegex: re,
+	}
+	s.whitelist = append(s.whitelist, w)
+	cp := make([]Whitelist, len(s.whitelist))
+	copy(cp, s.whitelist)
+	s.mu.Unlock()
+	writeFileJSON(s.path("whitelist.json"), cp)
+	return w, nil
+}
+
 func (s *Store) DeleteWhitelist(id int) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.whitelist {
 		if s.whitelist[i].ID == id {
 			s.whitelist = append(s.whitelist[:i], s.whitelist[i+1:]...)
+			delete(s.wlHits, id)
 			cp := make([]Whitelist, len(s.whitelist))
 			copy(cp, s.whitelist)
 			writeFileJSON(s.path("whitelist.json"), cp)
+			hits := make([]WhitelistHit, 0, len(s.wlHits))
+			for _, h := range s.wlHits {
+				hits = append(hits, *h)
+			}
+			writeFileJSON(s.path("whitelist_hits.json"), hits)
 			return true
 		}
 	}

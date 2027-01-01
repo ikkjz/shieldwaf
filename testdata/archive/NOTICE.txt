@@ -1,0 +1,12 @@
+7z 测试样本来源
+================
+
+t4.7z、brotli_frames.7z、aes7z.7z 取自 github.com/bodgit/sevenzip@v1.6.10 的 testdata 目录
+（BSD 3-Clause License，Copyright (c) 2020, Matt Dainty）。
+
+用途：仅用于 ShieldWAF 压缩包上传检测（RAR/7z）的本地单元测试：
+  - t4.7z            普通 7z（bar、foo 两个条目）
+  - brotli_frames.7z 高压缩比 7z（两个文本条目，用于测试解压炸弹/压缩比规则）
+  - aes7z.7z         加密（AES）7z，用于测试加密压缩包识别
+
+RAR 测试样本不落盘：单元测试里用 RAR4 头部结构手工构造，见 go/upload_archive_ext_test.go。

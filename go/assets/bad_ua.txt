@@ -1,0 +1,373 @@
+sqlmap
+sqlninja
+sqlsus
+havij
+pangolin
+jsql-injection
+jsql
+bsqlbf
+sql-power-injector
+nikto
+nikto2
+nmap scripting engine
+nmap
+masscan
+zmap
+zgrab
+zgrab2
+unicornscan
+hping
+dirbuster
+gobuster
+dirb
+dirsearch
+feroxbuster
+wfuzz
+ffuf
+fuzzdb
+wpscan
+whatweb
+nuclei
+nuclei-engine
+jaeles
+xray
+goby
+acunetix
+acunetix-wvs
+nessus
+openvas
+gvm
+appscan
+appscan-enterprise
+webinspect
+netsparker
+burpsuite
+burp collaborator
+arachni
+w3af
+skipfish
+wafw00f
+waf00f
+joomscan
+droopescan
+droope
+cmsmap
+cmseek
+plecost
+blindelephant
+theharvester
+dnsrecon
+dnsenum
+fierce
+subbrute
+sublist3r
+amass
+massdns
+assetnote
+shodan
+censys
+zoomeye
+fofa
+binaryedge
+leakix
+shadowserver
+hydra
+thc-hydra
+medusa
+ncrack
+patator
+crowbar
+wpscan-brute
+crackstation
+hashcat
+john the ripper
+metasploit
+msfconsole
+meterpreter
+cobalt strike
+empire
+sliver
+beacon
+interactsh
+dnslog
+ceye.io
+jndi
+log4j
+scrapy
+scrapy/
+python-requests
+python-urllib
+python-httpx
+httpx
+aiohttp
+pycurl
+urllib
+go-http-client
+gorequest
+colly
+resty
+okhttp
+okhttp/
+java/
+apache-httpclient
+httpclient
+libwww-perl
+lwp::simple
+php/curl
+guzzlehttp
+axios
+node-fetch
+superagent
+got (
+undici
+curl
+wget
+powershell
+winhttp
+mozilla/4.0 (compatible; msie 6.0; windows nt 5.1)
+headlesschrome
+phantomjs
+selenium
+puppeteer
+playwright
+puppeteer-extra
+chromedriver
+htmlunit
+jsoup
+mechanize
+requests-html
+splash
+slimerjs
+casperjs
+nightmare
+electron
+semrushbot
+ahrefsbot
+mj12bot
+dotbot
+blexbot
+megaindex
+seznambot
+petalbot
+bytespider
+yisouspider
+sogou web spider
+baiduspider-
+360spider
+haosouspider
+ezooms
+rogerbot
+exabot
+linkdexbot
+spbot
+screaming frog
+xenu
+httrack
+webcopier
+webzip
+teleport pro
+offline explorer
+wget/1
+libfetch
+lftp
+aria2
+c99shell
+r57shell
+b374k
+wso
+webshell
+antsword
+behinder
+godzilla
+冰蝎
+哥斯拉
+chopper
+weevely
+china chopper
+aspxspy
+jspx
+phpstudy
+k8tools
+k8_
+webshellmanager
+morfeus
+morfeus fucking scanner
+fucking scanner
+masscanner
+muhstik
+ddos
+botnet
+zmeu
+zollard
+mirai
+gafgyt
+tsunami
+hajime
+satori
+iotreaper
+bashlite
+qbot
+mozi
+pink
+recent
+moobot
+dark nexus
+triton
+trisis
+industroyer
+notpetya
+wannacry
+stretchoid
+claudebot
+gptbot
+ccbot
+omgili
+dataforseo
+serpstatbot
+barkrowler
+seostar
+seekport
+yandexbot/3
+mail.ru_bot
+cmscanner
+netcraft
+netsystemsresearch
+internet-measurement
+internetmeasurement
+census
+rwth
+expanse
+paloalto
+recorded future
+securitytrails
+crimeflare
+sqlmap/1.0
+sqlmap/1.5
+sqlmap/1.7
+sqlmap/2.0
+sqlmap/3.0
+sqlmap/4.0
+sqlmap/5.0
+sqlmap/2.1
+sqlmap/3.1
+sqlmap/6.0
+sqlmap/7.0
+sqlmap/8.0
+sqlmap/9.0
+sqlmap 1.0
+sqlmap 1.5
+sqlmap 2.0
+sqlmap 3.0
+sqlmap 4.0
+sqlmap 5.0
+sqlmap 2.1
+sqlmap 3.1
+sqlmap 6.0
+sqlmap 7.0
+sqlmap 8.0
+sqlmap 9.0
+sqlninja/1.0
+sqlninja/1.5
+sqlninja/1.7
+sqlninja/2.0
+sqlninja/3.0
+sqlninja/4.0
+sqlninja/5.0
+sqlninja/2.1
+sqlninja/3.1
+sqlninja/6.0
+sqlninja/7.0
+sqlninja/8.0
+sqlninja/9.0
+sqlninja 1.0
+sqlninja 1.5
+sqlninja 2.0
+sqlninja 3.0
+sqlninja 4.0
+sqlninja 5.0
+sqlninja 2.1
+sqlninja 3.1
+sqlninja 6.0
+sqlninja 7.0
+sqlninja 8.0
+sqlninja 9.0
+sqlsus/1.0
+sqlsus/1.5
+sqlsus/1.7
+sqlsus/2.0
+sqlsus/3.0
+sqlsus/4.0
+sqlsus/5.0
+sqlsus/2.1
+sqlsus/3.1
+sqlsus/6.0
+sqlsus/7.0
+sqlsus/8.0
+sqlsus/9.0
+sqlsus 1.0
+sqlsus 1.5
+sqlsus 2.0
+sqlsus 3.0
+sqlsus 4.0
+sqlsus 5.0
+sqlsus 2.1
+sqlsus 3.1
+sqlsus 6.0
+sqlsus 7.0
+sqlsus 8.0
+sqlsus 9.0
+havij/1.0
+havij/1.5
+havij/1.7
+havij/2.0
+havij/3.0
+havij/4.0
+havij/5.0
+havij/2.1
+havij/3.1
+havij/6.0
+havij/7.0
+havij/8.0
+havij/9.0
+havij 1.0
+havij 1.5
+havij 2.0
+havij 3.0
+havij 4.0
+havij 5.0
+havij 2.1
+havij 3.1
+havij 6.0
+havij 7.0
+havij 8.0
+havij 9.0
+pangolin/1.0
+pangolin/1.5
+pangolin/1.7
+pangolin/2.0
+pangolin/3.0
+pangolin/4.0
+pangolin/5.0
+pangolin/2.1
+pangolin/3.1
+pangolin/6.0
+pangolin/7.0
+pangolin/8.0
+pangolin/9.0
+pangolin 1.0
+pangolin 1.5
+pangolin 2.0
+pangolin 3.0
+pangolin 4.0
+pangolin 5.0
+pangolin 2.1
+pangolin 3.1
+pangolin 6.0
+pangolin 7.0
+pangolin 8.0
+pangolin 9.0
+jsql-injection/1.0
+jsql-injection/1.5
+jsql-injection/1.7
+jsql-injection/2.0
+jsql-injection/3.0
