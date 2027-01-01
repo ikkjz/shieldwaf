@@ -183,7 +183,7 @@ bash install.sh --takeover
 1. 从宝塔**左侧菜单「ShieldWAF」**进入（安装时会自动注入，和官方「Nginx 防火墙」同一排；
    面板重启一次后出现）。软件商店里的 ShieldWAF 卡片点进去会报「该插件已不存在或者已被删除」——
    那是宝塔按插件名去云端商店查不到（本地第三方插件都这样），**请用左侧菜单**；
-   菜单没出来时可直接访问 `http://<面板地址>:<端口>/shieldwaf/index.html`，或 `shieldwaf menu apply` 重新注入；
+   菜单没出来时可直接访问 `https://<面板地址>:<端口>/<安全入口>/shieldwaf/index.html`（安全入口用 `bt 14` 查，漏了会 nginx 404），或 `shieldwaf menu apply` 重新注入；
 2. 概览 → **接管 80 / 443**；或按 [Nginx sidecar 文档](docs/NGINX_SIDECAR.md) 保留宝塔 Nginx 公网入口；
 3. 站点页设置各域名模式（`block` / `observe` / `off`）。
 

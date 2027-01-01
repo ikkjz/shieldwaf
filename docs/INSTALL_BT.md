@@ -115,10 +115,12 @@ python3 /www/server/shieldwaf/shieldwaf_menu.py restore
 
 - `spa_route` / `spa_iframe` 或 `legacy_router` 为 `false`：说明你这版面板前端结构和脚本认的锚点不一样。
   脚本**不会硬改**（宁可不注入也不破坏面板），会在报告里写明哪一步跳过。此时用直连地址一样能用：
-  `http://<面板地址>:<面板端口>/shieldwaf/index.html`（宝塔标准 `/<插件名>/index.html` 路由，不依赖菜单注入）。
+  `https://<面板地址>:<面板端口>/<安全入口>/shieldwaf/index.html`（宝塔标准 `/<插件名>/index.html` 路由，不依赖菜单注入）。
+  ⚠️ **别漏了 `<安全入口>`**：宝塔开启安全入口后，所有地址都要带那串 8 位字符，不带（或写错）一律返回 nginx 的 404。
+  不知道入口就跑 `bt 14`（或 `/etc/init.d/bt default`）看完整登录地址，端口后面那段就是安全入口。
 - 注入完记得**强刷面板页面**（Ctrl+F5）：面板前端 JS 带 `?v=时间戳` 缓存，浏览器可能还拿着旧 bundle。
 - 也可以 `curl -s -o /dev/null -w '%{http_code}
-' http://127.0.0.1:<面板端口>/shieldwaf/index.html` 看返回码
+' http://127.0.0.1:<面板端口>/<安全入口>/shieldwaf/index.html` 看返回码
   （应为 200；未登录时 302/401 也正常，重点是**不是 404**）。
 - `shieldwaf menu status` / `shieldwaf menu apply` / `shieldwaf menu restore` 是同一套命令的简写。
 
