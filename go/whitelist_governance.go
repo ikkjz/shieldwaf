@@ -375,7 +375,13 @@ func (s *Store) AuditLogs(limit int) []AuditEntry {
 			all = append(all, redactAuditEntry(e))
 		}
 	}
-	sort.SliceStable(all, func(i, j int) bool { return all[i].Time > all[j].Time })
+	// 先按 ID 倒序（ID 严格递增、int64 精确），Time 是 float64 秒，纳秒级差异会被浮点精度吃掉，不能单独做排序键。
+	sort.SliceStable(all, func(i, j int) bool {
+		if all[i].ID != all[j].ID {
+			return all[i].ID > all[j].ID
+		}
+		return all[i].Time > all[j].Time
+	})
 	if len(all) > limit {
 		all = all[:limit]
 	}
