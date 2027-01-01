@@ -12,6 +12,27 @@ AIGC:
 
 本项目采用语义化版本。
 
+## 2.37.1 - 2027-01-01
+
+### Fixed
+
+- **宝塔 10.x（实测 10.0.2-LTS）装完看不到左侧菜单**：10.x 的前端是编译后的 Vue bundle
+  （`BTPanel/static/js/utils-lib.js` 等），侧边栏路由是写死的 `routes=[...rolesRoutes]`，
+  `config/menu.json` 只决定「显不显示」，不再新增入口；2.37.0 那套 `router.js` 注入在 10.x 上根本没有 `router.js` 可用，
+  `apply` 中途报错退出（菜单项写了、但面板没重启，`/shieldwaf` 也没有路由）。
+  现在按 10.0.2 的真实前端改：
+  - `menu.json` 支持两种格式（`{"version":..,"menu":[...]}` 的对象、以及纯数组）；
+  - 在 `utils-lib.js` 的 `routes=[...rolesRoutes]` 后追加一条 `/shieldwaf` 路由（复用官方 WAF 的
+    iframe 组件 `index86.js`，`/*SHIELDWAF_SPA_ROUTE_BEGIN*/…/*SHIELDWAF_SPA_ROUTE_END*/` 标记块）；
+  - 在 `index86.js` 的 `D=[["/waf","/btwaf/index"]]` 后加 `["/shieldwaf","/shieldwaf/index.html"]`
+    （`/*SHIELDWAF_SPA_IFRAME_BEGIN*/…/*SHIELDWAF_SPA_IFRAME_END*/` 标记块）；
+  - Flask 路由 `/shieldwaf` 改为 **302 到 `/shieldwaf/index.html`**（浏览器直接访问 / 硬刷新也能进，
+    不再依赖旧模板 `index.html`）；
+  - 旧前端（9.x，有 `router.js`）的注入逻辑保留；两种前端里注入锚点找不到就**跳过该文件**而不是整体失败。
+- 其余：`apply` 返回详细报告（menu / flask / spa / legacy / errors），`status` 增加
+  `spa_route` / `spa_iframe` / `legacy_router` / `legacy_svg`；读写文件统一 `newline=""`（不再把 LF 写成 CRLF）；
+  单元测试重写为 11 条（10.x / 9.x 两套模拟面板 + 幂等 + 还原 + 锚点缺失 + 坏 bundle 不被改坏）。
+
 ## 2.37.0 - 2027-01-01
 
 ### Fixed

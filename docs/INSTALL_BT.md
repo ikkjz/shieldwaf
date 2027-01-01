@@ -56,7 +56,7 @@ GH_PROXY=https://ghfast.top bash install.sh
 
 | 参数 | 说明 |
 | --- | --- |
-| `--version <tag>` | 指定版本（如 `v2.37.0`），默认读最新 Release |
+| `--version <tag>` | 指定版本（如 `v2.37.1`），默认读最新 Release |
 | `--build` | 强制从源码编译 |
 | `--no-panel` | 只装核心 + `shieldwaf` 命令，不写宝塔插件目录 |
 | `--takeover` | 安装完立即接管 80 / 443（整机接管，全部站点按默认模式拦截） |
@@ -92,7 +92,7 @@ ShieldWAF 是**本地第三方插件**（不在宝塔云端软件商店），所
 左侧菜单没出现时，按这个顺序排查：
 
 ```bash
-# 1) 看注入状态（menu.json / router / svg_symbol / flask_route / plugin_dir 全为 true 才对）
+# 1) 看注入状态（按面板前端来，见下）
 python3 /www/server/shieldwaf/shieldwaf_menu.py status
 # 2) 手动注入（幂等；会重启面板一次；--no-restart 只写文件不重启）
 python3 /www/server/shieldwaf/shieldwaf_menu.py apply
@@ -101,16 +101,31 @@ python3 /www/server/shieldwaf/shieldwaf_menu.py restore
 # 4) 面板升级后菜单丢了：重新 apply（备份在 /www/server/shieldwaf/menu_backup/）
 ```
 
-- `status` 里 `router` / `flask_route` 是 `false`：说明面板前端结构和 `shieldwaf_menu.py` 认的锚点不一样（不同面板版本）。
-  这时脚本会**拒绝写入**（宁可不注入也不破坏面板）。此时用直连地址一样能用：
-  `http://<面板地址>:<面板端口>/shieldwaf/index.html`（这条走宝塔标准的 `/<插件名>/index.html` 路由，不依赖菜单注入）。
-- 也可以直接 `curl -s -o /dev/null -w '%{http_code}
-' http://127.0.0.1:<面板端口>/shieldwaf/index.html` 看返回码（应 200，未登录可能 302/401 也属正常，重点是**不是 404**）。
+`status` 输出里哪些键算「好了」：
+
+| 面板前端 | 需要的键全为 `true` |
+| --- | --- |
+| 10.x（编译后的 Vue bundle，`BTPanel/static/js/utils-lib.js` 等） | `menu.json`、`local_menu.json`（有此文件时）、`flask_route`、`spa_route`、`spa_iframe`、`plugin_dir` |
+| 9.x（有 `BTPanel/static/js/router.js`） | `menu.json`、`flask_route`、`legacy_router`、`legacy_svg`、`plugin_dir` |
+
+10.x 上 `apply` 做三件事：`config/menu.json`（两种格式都认：`{"version":..,"menu":[...]}` 和纯数组）插一条
+「ShieldWAF」菜单项；在 `utils-lib.js` 的 `routes=[...rolesRoutes]` 后追加 `/shieldwaf` 路由（复用官方 WAF 的 iframe 组件），
+并在 `index86.js` 的 `D=[["/waf","/btwaf/index"]]` 里加 `["/shieldwaf","/shieldwaf/index.html"]`；
+在 `BTPanel/__init__.py` 加一条 Flask 路由 `/shieldwaf` → 302 `/shieldwaf/index.html`。
+
+- `spa_route` / `spa_iframe` 或 `legacy_router` 为 `false`：说明你这版面板前端结构和脚本认的锚点不一样。
+  脚本**不会硬改**（宁可不注入也不破坏面板），会在报告里写明哪一步跳过。此时用直连地址一样能用：
+  `http://<面板地址>:<面板端口>/shieldwaf/index.html`（宝塔标准 `/<插件名>/index.html` 路由，不依赖菜单注入）。
+- 注入完记得**强刷面板页面**（Ctrl+F5）：面板前端 JS 带 `?v=时间戳` 缓存，浏览器可能还拿着旧 bundle。
+- 也可以 `curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:<面板端口>/shieldwaf/index.html` 看返回码
+  （应为 200；未登录时 302/401 也正常，重点是**不是 404**）。
 - `shieldwaf menu status` / `shieldwaf menu apply` / `shieldwaf menu restore` 是同一套命令的简写。
 
-> 注入只动 4 个带标记的块（`config/menu.json` 的菜单项、`router.js` 的路由、`main.js` 的 SVG 图标、`BTPanel/__init__.py` 的一条 Flask 路由），
-> 改前都备份在 `/www/server/shieldwaf/menu_backup/`，`BTPanel/__init__.py` 改完会 `py_compile` 校验，失败自动回滚。
-> 卸载插件时 `uninstall.sh` 会自动 `restore` 并重启面板。
+> 注入只加带标记的块（`menu.json` 的菜单项、bundle 里的一段路由 / 一个 iframe 映射、`__init__.py` 的一条 Flask 路由），
+> 改前整份备份在 `/www/server/shieldwaf/menu_backup/`，`__init__.py` 改完会 `py_compile` 校验、不过就回滚；
+> `restore` 只删标记块。卸载插件时 `uninstall.sh` 会自动 `restore` 并重启面板。
+> 面板大版本更新可能覆盖前端文件，菜单丢了就再跑一次 `shieldwaf menu apply`。
 
 ## 方式三：命令行手动安装 / 手动源码构建
 
@@ -125,7 +140,7 @@ sudo bash "$staging/shieldwaf/install.sh"     # 核对核心版本后安装，�
 想从源码编译（需要 Go ≥ 1.26）：
 
 ```bash
-git clone --depth 1 --branch v2.37.0 https://github.com/ikkjz/shieldwaf.git
+git clone --depth 1 --branch v2.37.1 https://github.com/ikkjz/shieldwaf.git
 cd shieldwaf/go
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
   -ldflags "-s -w -buildid= -X main.Version=$(cat ../VERSION)" -o ../plugin/shieldwaf/shieldwafd .

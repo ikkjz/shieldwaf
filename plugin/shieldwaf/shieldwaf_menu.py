@@ -4,23 +4,30 @@
 ShieldWAF 宝塔左侧一级菜单与原生页面集成工具
 
 用法：
-    python3 shieldwaf_menu.py apply    # 注入菜单、路由、图标并重启面板（幂等）
+    python3 shieldwaf_menu.py apply    # 注入菜单 / 路由并重启面板（幂等）
     python3 shieldwaf_menu.py restore  # 移除注入（保留其它菜单改动）并重启面板
-    python3 shieldwaf_menu.py ensure   # 注入丢失时重注入（幂等，供看门狗/升级脚本调用）
+    python3 shieldwaf_menu.py ensure   # 注入丢失时重注入（幂等）
     python3 shieldwaf_menu.py status   # 查看当前集成状态
 
 背景：
-    宝塔面板（9.x / 10.x）的「软件商店」卡片只认云端商店插件。ShieldWAF 是本地第三方插件，
-    点商店卡片会得到 `{"status": false, "msg": "该插件已不存在或者已被删除"}`。
-    给面板加一个左侧菜单 + 原生页面路由（iframe 指向 /shieldwaf/index.html），
-    和官方 WAF 插件一样从左侧菜单进入。
+    宝塔「软件商店」卡片只认云端商店插件，ShieldWAF 是本地第三方插件，
+    点商店卡片会得到 {"status": false, "msg": "该插件已不存在或者已被删除"}。
+    这里给面板加一个左侧菜单「ShieldWAF」+ /shieldwaf 路由（iframe 指向 /shieldwaf/index.html）。
 
-安全设计（沿用 KWAF 的做法，Apache-2.0）：
-    - 首次修改的面板文件原样备份到 $SHIELDWAF_HOME/menu_backup/（已有备份不覆盖）；
-    - 所有注入都带唯一开始/结束标记，apply 幂等，restore 只删标记块，不整体覆盖；
-    - menu.json / local_menu.json 做精确增删（只动 id == memuAshieldwaf 的节点）；
-    - 每个文件改动前先校验注入锚点，找不到就不写（宁可不注入也不破坏面板）；
-    - BTPanel/__init__.py 改完立即 py_compile 校验，失败自动回滚。
+适配两种前端：
+  - 10.x 新前端（编译后的 Vue bundle，BTPanel/static/js/*.js）：
+      menu.json 加菜单项（侧边栏由 menu.json 生成），在 bundle 里补一条 /shieldwaf 路由
+      （复用官方 WAF 的 iframe 组件），并把 /shieldwaf 加入 iframe 映射表；
+      Flask 路由 /shieldwaf → 302 /shieldwaf/index.html（直接访问 / 硬刷新也能进）。
+  - 9.x 旧前端（BTPanel/static/js/router.js + main.js SVG sprite）：
+      在原 router.js 里插入路由块 + 在 main.js 插 SVG 图标（同 KWAF 的做法）。
+  两种前端都会补上 Flask 路由，任一路径失效时 http://<面板>/shieldwaf/index.html 仍可直连。
+
+安全设计：
+  - 首次修改的面板文件原样备份到 $SHIELDWAF_HOME/menu_backup/（已有备份不覆盖）；
+  - 所有注入带唯一标记，apply 幂等、restore 只删标记块；
+  - 注入锚点找不到就跳过该文件（宁可不注入也不破坏面板），并如实报告；
+  - BTPanel/__init__.py 改完立即 py_compile 校验，失败自动回滚。
 """
 import json
 import os
@@ -49,14 +56,19 @@ MENU_CLASS = "menu-shieldwaf"
 SVG_ID = "icon-menu-aapanel-shieldwaf"
 FLAG_FILE = os.path.join(SW_HOME, "menu_enabled.flag")
 
+# 旧前端（9.x）标记
 ROUTE_BEGIN = "/*SHIELDWAF_ROUTE_BEGIN*/"
 ROUTE_END = "/*SHIELDWAF_ROUTE_END*/"
-
-PY_ROUTE_BEGIN = "# === SHIELDWAF MENU ROUTE BEGIN ==="
-PY_ROUTE_END = "# === SHIELDWAF MENU ROUTE END ==="
-
 SVG_BEGIN = "<!--SHIELDWAF_SVG_BEGIN-->"
 SVG_END = "<!--SHIELDWAF_SVG_END-->"
+# 新前端（10.x 编译后 bundle）标记
+SPA_ROUTE_BEGIN = "/*SHIELDWAF_SPA_ROUTE_BEGIN*/"
+SPA_ROUTE_END = "/*SHIELDWAF_SPA_ROUTE_END*/"
+SPA_IFRAME_BEGIN = "/*SHIELDWAF_SPA_IFRAME_BEGIN*/"
+SPA_IFRAME_END = "/*SHIELDWAF_SPA_IFRAME_END*/"
+# Flask 路由标记
+PY_ROUTE_BEGIN = "# === SHIELDWAF MENU ROUTE BEGIN ==="
+PY_ROUTE_END = "# === SHIELDWAF MENU ROUTE END ==="
 
 MENU_ITEM = {
     "title": "ShieldWAF",
@@ -68,9 +80,7 @@ MENU_ITEM = {
     "children": [],
 }
 
-# 面板前端是 Vue Router（history 模式）+ 一个整页 iframe 组件：
-# 路由 /shieldwaf 只负责渲染 index.html 的壳，真正页面是 iframe 里的 /shieldwaf/index.html
-# （也就是宝塔插件标准入口 plugin/shieldwaf/shieldwaf_main.py::index()）。
+# 旧前端 Vue Router 的路由片段（10.x 用 bundle 注入，见 patch_spa）
 ROUTE_SNIPPET_TPL = (
     ROUTE_BEGIN
     + "{name:'shieldwaf',path:'/shieldwaf',meta:{title:'ShieldWAF',sort:8.6},"
@@ -83,6 +93,7 @@ ROUTE_SNIPPET_TPL = (
     + ","
 )
 
+# Flask 路由：/shieldwaf → 302 到插件标准入口 /shieldwaf/index.html
 PY_ROUTE_SNIPPET = "\n\n".join([
     PY_ROUTE_BEGIN,
     "@app.route('/shieldwaf', methods=method_all)",
@@ -90,12 +101,11 @@ PY_ROUTE_SNIPPET = "\n\n".join([
     "def shieldwaf_console(pdata=None):",
     "    comReturn = comm.local()",
     "    if comReturn: return comReturn",
-    "    return render_template('index.html', data={})",
+    "    return redirect('/shieldwaf/index.html', 302)",
     PY_ROUTE_END,
     "",
 ]) + "\n"
 
-# 左侧菜单图标（盾牌 + 对勾），与面板其它菜单图标的 SVG sprite 规则一致
 SVG_SYMBOLS = (
     SVG_BEGIN
     + '<symbol viewBox="0 0 24 24" fill="none" id="icon-menu-aapanel-shieldwaf">'
@@ -109,26 +119,30 @@ SVG_SYMBOLS = (
     + SVG_END
 )
 
-# BTPanel/__init__.py 里用于定位插入点的路由锚点（不同面板版本可能不同，按顺序尝试）
+# BTPanel/__init__.py 里用于定位插入点的路由锚点
 PY_ANCHORS = (
     "@app.route('/waf', methods=method_all)",
     "@app.route('/plugin', methods=method_all)",
     "def plugin(pdata = None):",
 )
 
+SITE_URL = "/shieldwaf/index.html"
+WAF_IFRAME_MAP = '[["/waf","/btwaf/index"]]'
+
 
 class ApplyError(RuntimeError):
-    """注入点缺失/校验失败：调用方应保留原文件不动。"""
+    """注入点缺失/校验失败。"""
 
 
 def read_text(p):
-    with open(p, "r", encoding="utf-8") as f:
+    # newline="" 保留原文件的换行符，避免在 Windows 上把 LF 写成 CRLF
+    with open(p, "r", encoding="utf-8", newline="") as f:
         return f.read()
 
 
 def write_text(p, s):
     tmp = p + ".shieldwaf.tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    with open(tmp, "w", encoding="utf-8", newline="") as f:
         f.write(s)
     if os.path.exists(p):
         try:
@@ -163,16 +177,20 @@ def backup_once(paths):
 # ------------------------------------------------------------------ menu.json
 
 def _menu_list(data):
+    """menu.json 有两种历史格式：{"version":..,"menu":[...]} 或直接 [...]。"""
+    if isinstance(data, list):
+        return data
     if isinstance(data, dict):
         return data.get("menu")
     return None
 
 
 def patch_menu_file(path):
-    data = json.loads(read_text(path))
+    raw = read_text(path)
+    data = json.loads(raw)
     items = _menu_list(data)
     if items is None:
-        raise ApplyError("menu 文件结构异常：" + path)
+        raise ApplyError("menu 文件结构无法识别：" + path)
     items = [m for m in items if not (isinstance(m, dict) and m.get("id") == MENU_ID)]
     pos = None
     for anchor in ("memuAbtwaf", "memu_btwaf", "memuAfirewall", "memuAsite"):
@@ -187,20 +205,38 @@ def patch_menu_file(path):
     item = dict(MENU_ITEM)
     item["children"] = []
     items.insert(pos, item)
-    data["menu"] = items
-    write_text(path, json.dumps(data, ensure_ascii=False))
+    if isinstance(data, list):
+        out = items
+    else:
+        data["menu"] = items
+        out = data
+    write_text(path, _dump_like(raw, out))
+
+
+def _dump_like(raw, obj):
+    """按原文件的排版风格写回（原来带缩进就继续带缩进）。"""
+    pretty = chr(10) in raw
+    if pretty:
+        return json.dumps(obj, ensure_ascii=False, indent=2)
+    return json.dumps(obj, ensure_ascii=False)
 
 
 def unpatch_menu_file(path):
-    data = json.loads(read_text(path))
+    raw = read_text(path)
+    data = json.loads(raw)
     items = _menu_list(data)
     if items is None:
         return
-    data["menu"] = [m for m in items if not (isinstance(m, dict) and m.get("id") == MENU_ID)]
-    write_text(path, json.dumps(data, ensure_ascii=False))
+    items = [m for m in items if not (isinstance(m, dict) and m.get("id") == MENU_ID)]
+    if isinstance(data, list):
+        out = items
+    else:
+        data["menu"] = items
+        out = data
+    write_text(path, _dump_like(raw, out))
 
 
-# ------------------------------------------------------------------ router.js
+# ------------------------------------------------------------------ 旧前端（9.x）
 
 def strip_between(text, begin, end):
     pat = re.compile(re.escape(begin) + r".*?" + re.escape(end), re.S)
@@ -208,34 +244,34 @@ def strip_between(text, begin, end):
 
 
 def _strip_router_block(s):
-    pat = re.compile(r",*\s*" + re.escape(ROUTE_BEGIN) + r".*?" + re.escape(ROUTE_END) + r",*", re.S)
-    s = pat.sub(",", s)
-    while ",," in s:
-        s = s.replace(",,", ",")
-    return s
+    # 只去掉「标记块 + 它自己带的那个尾逗号」，不动上下文，restore 才能还原原文
+    pat = re.compile(r"[ 	]*" + re.escape(ROUTE_BEGIN) + r".*?" + re.escape(ROUTE_END) + r"[ 	]*,?", re.S)
+    return pat.sub("", s)
 
 
 def patch_router(stamp="shieldwaf"):
     s = read_text(ROUTER_JS)
     s = _strip_router_block(s)
     if s.count("...X]") != 1:
-        raise ApplyError("router.js 插入点 ...X] 数量异常，拒绝注入以免破坏前端路由")
+        raise ApplyError("router.js 插入点 ...X] 数量异常，拒绝注入")
     snippet = ROUTE_SNIPPET_TPL.replace("__STAMP__", stamp)
     s = s.replace("...X]", snippet + "...X]", 1)
     if ",," in s or s.count(ROUTE_BEGIN) != 1:
-        raise ApplyError("router.js 注入后校验失败（连续逗号或重复注入块），拒绝写入")
+        raise ApplyError("router.js 注入后校验失败，拒绝写入")
     write_text(ROUTER_JS, s)
 
 
 def unpatch_router():
+    if not os.path.isfile(ROUTER_JS):
+        return
     s = read_text(ROUTER_JS)
+    if ROUTE_BEGIN not in s:
+        return
     s = _strip_router_block(s)
     if ",," in s:
         raise ApplyError("router.js 清理后仍存在连续逗号，拒绝写入")
     write_text(ROUTER_JS, s)
 
-
-# ------------------------------------------------------------------ 菜单图标
 
 def patch_svg_file(path, strict=True):
     if not os.path.isfile(path):
@@ -262,7 +298,125 @@ def strip_svg_file(path):
         write_text(path, strip_between(s, SVG_BEGIN, SVG_END))
 
 
-# ------------------------------------------------------------------ 静态资源版本号
+# ------------------------------------------------------------------ 新前端（10.x 编译后 bundle）
+
+def _static_js_dirs():
+    return (os.path.join(PANEL, "BTPanel/static/js"),
+            os.path.join(PANEL, "BTPanel/static/vite/js"))
+
+
+def _iter_static_js():
+    """遍历面板前端 JS（跳过 -legacy 老浏览器包）。"""
+    for d in _static_js_dirs():
+        if not os.path.isdir(d):
+            continue
+        try:
+            names = sorted(os.listdir(d))
+        except OSError:
+            continue
+        for name in names:
+            if name.endswith(".js") and "-legacy" not in name:
+                p = os.path.join(d, name)
+                if os.path.isfile(p):
+                    yield p
+
+
+# 10.x 侧边栏路由表所在的 bundle 里，官方 WAF 路由长这样：
+#   wafRoutes={name:"waf",path:"/waf",meta:{sort:8,title:"WAF",icon:"waf"},component:()=>__vitePreload(()=>import("./index86.js?v=1700000000"),__vite__mapDeps([]),import.meta.url)}
+WAF_ROUTE_RE = re.compile(
+    r'wafRoutes=\{name:"waf",path:"/waf",meta:\{[^{}]*\},component:\(\)=>__vitePreload\(\(\)=>import\("([^"]+)"\),'
+    r'__vite__mapDeps\(\[\]\),import\.meta\.url\)\}'
+)
+ROUTES_ARRAY_ANCHOR = "routes=[...rolesRoutes]"
+
+
+def _spa_route_snippet(spec):
+    return (SPA_ROUTE_BEGIN
+            + ',{name:"shieldwaf",path:"/shieldwaf",meta:{sort:9,title:"ShieldWAF",icon:"waf"},'
+            + 'component:()=>__vitePreload(()=>import("%s"),__vite__mapDeps([]),import.meta.url)}' % spec
+            + SPA_ROUTE_END)
+
+
+def _strip_marks(s, begin, end):
+    return re.sub(re.escape(begin) + r".*?" + re.escape(end), "", s, flags=re.S)
+
+
+def _patch_spa_route(s):
+    s = _strip_marks(s, SPA_ROUTE_BEGIN, SPA_ROUTE_END)
+    if ROUTES_ARRAY_ANCHOR not in s:
+        raise ApplyError("未找到侧边栏路由数组锚点 routes=[...rolesRoutes]")
+    m = WAF_ROUTE_RE.search(s)
+    if not m:
+        raise ApplyError("未找到官方 WAF 路由定义（wafRoutes=...）")
+    s = s.replace(ROUTES_ARRAY_ANCHOR,
+                  "routes=[...rolesRoutes%s]" % _spa_route_snippet(m.group(1)), 1)
+    if s.count(SPA_ROUTE_BEGIN) != 1:
+        raise ApplyError("侧边栏路由注入后校验失败，拒绝写入")
+    return s
+
+
+def _patch_spa_iframe(s):
+    s = _strip_marks(s, SPA_IFRAME_BEGIN, SPA_IFRAME_END)
+    if WAF_IFRAME_MAP not in s:
+        raise ApplyError('未找到官方 WAF 的 iframe 映射表 [["/waf","/btwaf/index"]]')
+    if s.count(WAF_IFRAME_MAP) != 1:
+        raise ApplyError("iframe 映射表出现多次，拒绝写入")
+    new_map = ('[["/waf","/btwaf/index"]' + SPA_IFRAME_BEGIN
+               + ',["/shieldwaf","%s"]' % SITE_URL + SPA_IFRAME_END + ']')
+    s = s.replace(WAF_IFRAME_MAP, new_map, 1)
+    if s.count(SPA_IFRAME_BEGIN) != 1:
+        raise ApplyError("iframe 映射注入后校验失败，拒绝写入")
+    return s
+
+
+def patch_spa():
+    """在 10.x 编译后的前端 bundle 里补路由 / iframe 映射。返回 {"route":路径, "iframe":路径}。"""
+    done = {"route": None, "iframe": None}
+    for p in _iter_static_js():
+        try:
+            s = read_text(p)
+        except Exception:
+            continue
+        want_route = (ROUTES_ARRAY_ANCHOR in s) or (SPA_ROUTE_BEGIN in s)
+        want_iframe = (WAF_IFRAME_MAP in s) or (SPA_IFRAME_BEGIN in s)
+        if not (want_route or want_iframe):
+            continue
+        changed = False
+        if want_route and not done["route"]:
+            try:
+                write_text(p, _patch_spa_route(s))
+                done["route"] = p
+                changed = True
+            except ApplyError:
+                pass
+        if want_iframe and not done["iframe"]:
+            try:
+                write_text(p, _patch_spa_iframe(s))
+                done["iframe"] = p
+                changed = True
+            except ApplyError:
+                pass
+        if done["route"] and done["iframe"]:
+            break
+        _ = changed
+    return done
+
+
+def unpatch_spa():
+    for p in _iter_static_js():
+        try:
+            s = read_text(p)
+        except Exception:
+            continue
+        if SPA_ROUTE_BEGIN in s or SPA_ROUTE_END in s:
+            write_text(p, _strip_marks(s, SPA_ROUTE_BEGIN, SPA_ROUTE_END))
+        if SPA_IFRAME_BEGIN in s or SPA_IFRAME_END in s:
+            s = read_text(p) if False else s
+            s = _strip_marks(s, SPA_IFRAME_BEGIN, SPA_IFRAME_END)
+            write_text(p, s)
+
+
+# ------------------------------------------------------------------ 静态资源版本号（旧前端）
 
 def bump_cache_versions(stamp):
     if os.path.isfile(INDEX_HTML):
@@ -275,7 +429,8 @@ def bump_cache_versions(stamp):
         if not os.path.isfile(mpath):
             continue
         s = read_text(mpath)
-        write_text(mpath, re.sub(r"(\./router\.js\?v=)[^'\"`]+", r"\g<1>" + stamp, s))
+        if "./router.js?v=" in s:
+            write_text(mpath, re.sub(r"(\./router\.js\?v=)[^'\"`]+", r"\g<1>" + stamp, s))
 
 
 # ------------------------------------------------------------------ Flask 路由
@@ -289,27 +444,27 @@ def _find_py_anchor(s):
 
 def patch_init_py():
     s = read_text(INIT_PY)
+    orig = s
     s = re.sub(re.escape(PY_ROUTE_BEGIN) + r".*?" + re.escape(PY_ROUTE_END) + r"\n*", "", s, flags=re.S)
     anchor = _find_py_anchor(s)
     if not anchor:
         raise ApplyError("BTPanel/__init__.py 未找到可用的路由注入锚点")
     s = s.replace(anchor, PY_ROUTE_SNIPPET + "\n" + anchor, 1)
-    orig = s
     write_text(INIT_PY, s)
     py = "/www/server/panel/pyenv/bin/python3"
     if os.path.isfile(py):
         try:
             r = subprocess.run([py, "-m", "py_compile", INIT_PY], capture_output=True, text=True, timeout=30)
-            if r.returncode != 0:
-                raise ApplyError("py_compile 校验失败：" + (r.stderr or r.stdout).strip()[:400])
-        except ApplyError:
-            raise
         except Exception:
-            pass
-    return orig
+            r = None
+        if r is not None and r.returncode != 0:
+            write_text(INIT_PY, orig)
+            raise ApplyError("py_compile 校验失败，已回滚：" + (r.stderr or r.stdout).strip()[:300])
 
 
 def unpatch_init_py():
+    if not os.path.isfile(INIT_PY):
+        return
     s = read_text(INIT_PY)
     if PY_ROUTE_BEGIN not in s:
         return
@@ -347,8 +502,8 @@ def sync_plugin_icon():
 
 # ------------------------------------------------------------------ 主流程
 
-def apply(restart=True, strict=True):
-    """注入左侧菜单。strict=True 时任一环节失败即抛异常（调用方决定是否忽略）。"""
+def apply(restart=True):
+    """注入左侧菜单。返回本次做了什么；menu.json 写不进去才抛 ApplyError。"""
     if not os.path.isfile(MENU_JSON):
         raise ApplyError("未找到宝塔面板菜单文件：%s（请确认本机已安装宝塔面板）" % MENU_JSON)
     targets = [MENU_JSON, ROUTER_JS, INDEX_JS, MAIN_JS, INDEX_HTML, INIT_PY]
@@ -357,14 +512,48 @@ def apply(restart=True, strict=True):
     backup_once(targets)
 
     stamp = "swaf" + str(int(time.time()))
+    report = {"menu": None, "flask": None, "spa": None, "legacy": None, "errors": []}
+
     patch_menu_file(MENU_JSON)
+    report["menu"] = MENU_JSON
     if os.path.isfile(LOCAL_MENU_JSON):
-        patch_menu_file(LOCAL_MENU_JSON)
-    patch_router(stamp)
-    patch_svg_file(MAIN_JS, strict=strict)
-    patch_svg_file(MAIN_LEGACY_JS, strict=False)
-    patch_init_py()
-    bump_cache_versions(stamp)
+        try:
+            patch_menu_file(LOCAL_MENU_JSON)
+        except Exception as exc:  # noqa: BLE001
+            report["errors"].append("local_menu.json: %s" % exc)
+
+    # 1) Flask 路由：/shieldwaf → 302 /shieldwaf/index.html
+    if os.path.isfile(INIT_PY):
+        try:
+            patch_init_py()
+            report["flask"] = INIT_PY
+        except Exception as exc:  # noqa: BLE001
+            report["errors"].append("flask: %s" % exc)
+
+    # 2) 10.x 新前端（编译后 bundle）：补 /shieldwaf 路由 + iframe 映射
+    spa = patch_spa()
+    report["spa"] = spa
+    if spa["route"] or spa["iframe"]:
+        if not (spa["route"] and spa["iframe"]):
+            report["errors"].append("spa: 只注入了 %s" % json.dumps(spa, ensure_ascii=False))
+
+    # 3) 9.x 旧前端（router.js + main.js SVG sprite）；找不到文件就跳过
+    legacy = {"router": False, "svg": False}
+    if os.path.isfile(ROUTER_JS):
+        try:
+            patch_router(stamp)
+            legacy["router"] = True
+        except Exception as exc:  # noqa: BLE001
+            report["errors"].append("router: %s" % exc)
+        try:
+            legacy["svg"] = bool(patch_svg_file(MAIN_JS, strict=False))
+            patch_svg_file(MAIN_LEGACY_JS, strict=False)
+        except Exception as exc:  # noqa: BLE001
+            report["errors"].append("svg: %s" % exc)
+        if legacy["router"] or legacy["svg"]:
+            bump_cache_versions(stamp)
+        report["legacy"] = legacy
+
     sync_plugin_icon()
 
     os.makedirs(SW_HOME, exist_ok=True)
@@ -379,7 +568,7 @@ def apply(restart=True, strict=True):
 
     if restart:
         restart_panel()
-    return True
+    return report
 
 
 def restore(restart=True):
@@ -395,18 +584,20 @@ def restore(restart=True):
                 unpatch_menu_file(p)
             except Exception:
                 pass
-    if os.path.isfile(ROUTER_JS):
-        try:
-            unpatch_router()
-        except Exception:
-            pass
+    try:
+        unpatch_router()
+    except Exception:
+        pass
     strip_svg_file(MAIN_JS)
     strip_svg_file(MAIN_LEGACY_JS)
-    if os.path.isfile(INIT_PY):
-        try:
-            unpatch_init_py()
-        except Exception:
-            pass
+    try:
+        unpatch_spa()
+    except Exception:
+        pass
+    try:
+        unpatch_init_py()
+    except Exception:
+        pass
     if restart:
         restart_panel()
     return True
@@ -428,21 +619,38 @@ def status():
             continue
         try:
             d = json.loads(raw)
-            out[key] = any(isinstance(m, dict) and m.get("id") == MENU_ID for m in (d.get("menu") or []))
+            out[key] = any(isinstance(m, dict) and m.get("id") == MENU_ID for m in (_menu_list(d) or []))
         except Exception:
             out[key] = False
-    out["router"] = ROUTE_BEGIN in _safe_read(ROUTER_JS)
-    out["svg_symbol"] = ('id="%s"' % SVG_ID) in _safe_read(MAIN_JS)
     out["flask_route"] = PY_ROUTE_BEGIN in _safe_read(INIT_PY)
     out["plugin_dir"] = os.path.isdir(PLUGIN_DIR)
+    # 新前端（10.x）
+    spa_route = False
+    spa_iframe = False
+    for p in _iter_static_js():
+        s = _safe_read(p)
+        if SPA_ROUTE_BEGIN in s and SPA_IFRAME_BEGIN in s:
+            spa_route = SPA_ROUTE_BEGIN in s
+            spa_iframe = SPA_IFRAME_BEGIN in s
+            break
+        if SPA_ROUTE_BEGIN in s:
+            spa_route = True
+        if SPA_IFRAME_BEGIN in s:
+            spa_iframe = True
+    out["spa_route"] = spa_route
+    out["spa_iframe"] = spa_iframe
+    out["legacy_router"] = ROUTE_BEGIN in _safe_read(ROUTER_JS)
+    out["legacy_svg"] = ('id="%s"' % SVG_ID) in _safe_read(MAIN_JS)
     return out
 
 
 def _integration_complete(st):
-    keys = ["menu.json", "router", "svg_symbol", "flask_route", "plugin_dir"]
-    if os.path.isfile(LOCAL_MENU_JSON):
-        keys.append("local_menu.json")
-    return all(bool(st.get(k)) for k in keys)
+    base = bool(st.get("menu.json")) and bool(st.get("flask_route")) and bool(st.get("plugin_dir"))
+    new_ui = bool(st.get("spa_route")) and bool(st.get("spa_iframe"))
+    old_ui = bool(st.get("legacy_router"))
+    if os.path.isfile(LOCAL_MENU_JSON) and not st.get("local_menu.json"):
+        return False
+    return base and (new_ui or old_ui)
 
 
 def ensure(restart=True):
@@ -466,8 +674,8 @@ def main(argv):
     do_restart = "--no-restart" not in argv
     try:
         if action == "apply":
-            apply(restart=do_restart)
-            print(json.dumps({"ok": True, "status": status()}, ensure_ascii=False))
+            report = apply(restart=do_restart)
+            print(json.dumps({"ok": True, "report": report, "status": status()}, ensure_ascii=False))
             return 0
         if action == "restore":
             restore(restart=do_restart)

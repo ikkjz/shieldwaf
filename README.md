@@ -8,7 +8,7 @@ AIGC:
   PropagateID: afa2ef9f-bffe-4d75-9cba-7f4a4a5bdeae:3c2c8155-2fa9-4cf8-aa3e-1b928accd907
   ReservedCode2: ""
 ---
-# ShieldWAF v2.37.0
+# ShieldWAF v2.37.1
 
 **宝塔面板插件形态的网站防火墙** —— Go 核心（`shieldwafd` 单二进制）+ 宝塔 Python 插件壳（`shieldwaf_main.py`）。
 宝塔插件 + Go 单二进制数据面。支持原有 80/443 takeover 模式，也支持保留宝塔 Nginx 公网入口的本机 sidecar 模式；sidecar 接入和回滚流程见 [docs/NGINX_SIDECAR.md](docs/NGINX_SIDECAR.md)。
