@@ -10,7 +10,7 @@
 #   GH_PROXY=https://ghfast.top bash install.sh
 #
 # 可选参数：
-#   --version <tag>      指定版本标签（如 v2.37.2；默认自动读取最新 GitHub Release）
+#   --version <tag>      指定版本标签（如 v2.37.3；默认自动读取最新 GitHub Release）
 #   --build              强制从源码编译（默认优先下载官方预编译插件包，下载/校验失败自动回退源码编译）
 #   --no-panel           只安装核心服务与 shieldwaf 终端命令，不安装宝塔插件
 #   --takeover [站点名]   安装完成后立即接管 80/443（不带域名=全部站点拦截并检测；

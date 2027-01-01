@@ -23,7 +23,7 @@ import (
 )
 
 // Version 由 -ldflags "-X main.Version=..." 覆盖（见 .github/workflows/release.yml）。
-var Version = "2.37.2"
+var Version = "2.37.3"
 
 // ---------------------------------------------------------------- App
 

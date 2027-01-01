@@ -156,6 +156,20 @@ def _sidecar_guide_text() -> str:
     )
 
 
+def _html_response(html: str):
+    """把页面 HTML 包成面板能直接返回的响应。
+
+    宝塔面板的 `/<插件>/index.html` 走 `panel_other` 的 `stype == 'html'` 分支：
+    只有插件 index() 返回 flask.Response（或插件目录里有 templates/index.html）才会原样输出，
+    返回纯 str 时面板会回 {"status": false, "msg": "PLUGIN_NOT_TEMPLATE"}（指定模板不存在!）。
+    """
+    try:
+        from flask import Response  # type: ignore  # 面板环境里有 flask
+        return Response(html, mimetype="text/html")
+    except Exception:  # noqa: BLE001
+        return html
+
+
 # --------------------------------------------------------------------------- 插件主类
 
 class shieldwaf_main(object):
@@ -170,7 +184,7 @@ class shieldwaf_main(object):
                     html = fh.read()
                 break
         else:
-            return "<h3>ShieldWAF 界面文件缺失（shieldwaf_ui.html）</h3>"
+            return _html_response("<h3>ShieldWAF 界面文件缺失（shieldwaf_ui.html）</h3>")
         token = ""
         try:
             import public  # type: ignore  # 宝塔面板内置模块
@@ -196,7 +210,7 @@ class shieldwaf_main(object):
         if "__SW_THREE_JS__" in html:
             # 先替换 three.js 占位符，再做其它替换，避免库内文本被误改
             html = html.replace("__SW_THREE_JS__", three_js)
-        return html
+        return _html_response(html)
 
     # ---- 概览 ----
 

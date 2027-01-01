@@ -1,7 +1,7 @@
 services:
   shieldwaf:
     build: .
-    image: shieldwaf:2.37.2
+    image: shieldwaf:2.37.3
     container_name: shieldwaf
     restart: unless-stopped
     ports:

@@ -12,6 +12,16 @@ AIGC:
 
 本项目采用语义化版本。
 
+## 2.37.3 - 2027-01-01
+
+### Fixed
+
+- **左侧菜单出来了，点进去打不开**：宝塔的 `/<插件>/index.html`（`panel_other` 的 `stype == 'html'` 分支）只认
+  `flask.Response` 返回值或插件自带的 `templates/index.html`；`shieldwaf_main.index()` 之前返回纯 `str`，
+  面板于是回 `{"status": false, "msg": "PLUGIN_NOT_TEMPLATE"}`（指定模板不存在!）——iframe 里自然是一片空白。
+  现在 `index()` 在面板环境下包成 `Response(html, mimetype="text/html")` 返回（没装 flask 时仍退回字符串，方便本地测试）。
+- 新增 `plugin/shieldwaf/test_index_response.py`：注入假 flask 验证返回类型 + 无 flask 时的退化，已加入 `scripts/local_check.sh`。
+
 ## 2.37.2 - 2027-01-01
 
 ### Fixed
