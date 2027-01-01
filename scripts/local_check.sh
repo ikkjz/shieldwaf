@@ -28,7 +28,7 @@ echo "[local-check] python compile"
 python3 -m py_compile \
   plugin/shieldwaf/nginx_sidecar.py \
   plugin/shieldwaf/test_nginx_sidecar.py \
-  plugin/shieldwaf/shieldwaf_main.py \
+  plugin/shieldwaf/shieldwaf_main.py   plugin/shieldwaf/shieldwaf_menu.py   plugin/shieldwaf/test_shieldwaf_menu.py \
   plugin/shieldwaf/test_whitelist_payload.py \
   plugin/shieldwaf/test_path_template_settings.py \
   plugin/shieldwaf/test_secret_scan_settings.py \
@@ -40,6 +40,7 @@ python3 plugin/shieldwaf/test_whitelist_payload.py
 python3 plugin/shieldwaf/test_path_template_settings.py
 python3 plugin/shieldwaf/test_secret_scan_settings.py
 python3 plugin/shieldwaf/test_api_rate_preview.py
+python3 plugin/shieldwaf/test_shieldwaf_menu.py
 python3 scripts/check_ui_js.py
 
 echo "[local-check] bash syntax"

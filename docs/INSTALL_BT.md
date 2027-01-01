@@ -46,13 +46,17 @@ GH_PROXY=https://ghfast.top bash install.sh
    systemd 单元 `shieldwafd.service`（只注册 + `enable`，**不启动**）；
 4. 检测到宝塔面板时：先把旧插件目录备份到 `/www/server/shieldwaf/backups/plugin_<时间>`，
    再把插件文件放进 `/www/server/panel/plugin/shieldwaf`，由插件自带的 `install.sh` 校验 ELF 架构与版本后安装；
-5. **不接管 80 / 443、不 reload Nginx**。装完到宝塔面板「软件商店 → 插件 → ShieldWAF」打开，在「概览」点「接管 80 / 443」。
+5. 注入宝塔**左侧菜单「ShieldWAF」**（`shieldwaf_menu.py apply`）：在 `config/menu.json` 加一个菜单项，
+   给面板前端加 `/shieldwaf` 路由（iframe 指向 `/shieldwaf/index.html`，也就是插件自己的页面），
+   并把 `icon.svg` 同步成面板软件商店的 `ico-shieldwaf.svg`。修改前先备份到 `/www/server/shieldwaf/menu_backup/`，
+   所有注入都带唯一标记，**面板重启一次**后生效；
+6. **不接管 80 / 443、不 reload Nginx**。装完从宝塔面板**左侧菜单「ShieldWAF」**打开，在「概览」点「接管 80 / 443」。
 
 可选参数：
 
 | 参数 | 说明 |
 | --- | --- |
-| `--version <tag>` | 指定版本（如 `v2.36.0`），默认读最新 Release |
+| `--version <tag>` | 指定版本（如 `v2.37.0`），默认读最新 Release |
 | `--build` | 强制从源码编译 |
 | `--no-panel` | 只装核心 + `shieldwaf` 命令，不写宝塔插件目录 |
 | `--takeover` | 安装完立即接管 80 / 443（整机接管，全部站点按默认模式拦截） |
@@ -74,6 +78,39 @@ GH_PROXY=https://ghfast.top bash install.sh
 
 > Linux `x86_64` 选择 `linux-amd64.zip`，`aarch64` 选择 `linux-arm64.zip`。包内已带对应核心；安装脚本使用 Python 3。
 > 下载后的 zip 可用发布页 `SHA256SUMS` 里的同名哈希校验。验证候选包请先用隔离测试站，不要直接接管承载业务的 80/443。
+> 导入插件时面板会执行包里的 `install.sh`，脚本末尾会注入宝塔左侧菜单「ShieldWAF」并让面板在 3 秒后重启一次生效。
+
+## 面板入口在哪 / 「该插件已不存在或者已被删除」怎么办
+
+ShieldWAF 是**本地第三方插件**（不在宝塔云端软件商店），所以：
+
+- **正确入口是左侧菜单「ShieldWAF」**（和官方「Nginx 防火墙」同一排）。点进去就是你熟悉的 ShieldWAF 页面。
+- 在「软件商店」里看到的 ShieldWAF 卡片是面板扫描本地插件目录扫出来的，**点它弹出的
+  `{"status": false, "msg": "该插件已不存在或者已被删除"}` 是宝塔商店按插件名去云端查不到**——不是没装上。
+  不要从软件商店卡片进去。
+
+左侧菜单没出现时，按这个顺序排查：
+
+```bash
+# 1) 看注入状态（menu.json / router / svg_symbol / flask_route / plugin_dir 全为 true 才对）
+python3 /www/server/shieldwaf/shieldwaf_menu.py status
+# 2) 手动注入（幂等；会重启面板一次；--no-restart 只写文件不重启）
+python3 /www/server/shieldwaf/shieldwaf_menu.py apply
+# 3) 只想撤下菜单（不影响 WAF 功能）
+python3 /www/server/shieldwaf/shieldwaf_menu.py restore
+# 4) 面板升级后菜单丢了：重新 apply（备份在 /www/server/shieldwaf/menu_backup/）
+```
+
+- `status` 里 `router` / `flask_route` 是 `false`：说明面板前端结构和 `shieldwaf_menu.py` 认的锚点不一样（不同面板版本）。
+  这时脚本会**拒绝写入**（宁可不注入也不破坏面板）。此时用直连地址一样能用：
+  `http://<面板地址>:<面板端口>/shieldwaf/index.html`（这条走宝塔标准的 `/<插件名>/index.html` 路由，不依赖菜单注入）。
+- 也可以直接 `curl -s -o /dev/null -w '%{http_code}
+' http://127.0.0.1:<面板端口>/shieldwaf/index.html` 看返回码（应 200，未登录可能 302/401 也属正常，重点是**不是 404**）。
+- `shieldwaf menu status` / `shieldwaf menu apply` / `shieldwaf menu restore` 是同一套命令的简写。
+
+> 注入只动 4 个带标记的块（`config/menu.json` 的菜单项、`router.js` 的路由、`main.js` 的 SVG 图标、`BTPanel/__init__.py` 的一条 Flask 路由），
+> 改前都备份在 `/www/server/shieldwaf/menu_backup/`，`BTPanel/__init__.py` 改完会 `py_compile` 校验，失败自动回滚。
+> 卸载插件时 `uninstall.sh` 会自动 `restore` 并重启面板。
 
 ## 方式三：命令行手动安装 / 手动源码构建
 
@@ -88,7 +125,7 @@ sudo bash "$staging/shieldwaf/install.sh"     # 核对核心版本后安装，�
 想从源码编译（需要 Go ≥ 1.26）：
 
 ```bash
-git clone --depth 1 --branch v2.36.0 https://github.com/ikkjz/shieldwaf.git
+git clone --depth 1 --branch v2.37.0 https://github.com/ikkjz/shieldwaf.git
 cd shieldwaf/go
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
   -ldflags "-s -w -buildid= -X main.Version=$(cat ../VERSION)" -o ../plugin/shieldwaf/shieldwafd .
@@ -169,11 +206,12 @@ shieldwaf takeover        # 接管 80/443
 shieldwaf emergency       # 还原直连
 shieldwaf sidecar-enable  # 渲染 Nginx sidecar 配置（不改 vhost）
 shieldwaf sidecar-disable # sidecar 回滚（默认 dry-run）
+shieldwaf menu            # 宝塔左侧菜单：status / apply / restore
 ```
 
 ## 卸载
 
-宝塔面板 → 软件商店 → ShieldWAF → 卸载（会调用 `uninstall.sh`：停服务、还原 Nginx、删除程序，保留数据）。
+宝塔面板 → 软件商店 → ShieldWAF → 卸载（会调用 `uninstall.sh`：撤下左侧菜单、停服务、还原 Nginx、删除程序，保留数据）。
 彻底清除数据：`sudo bash /www/server/shieldwaf/scripts/uninstall.sh --purge` 或 `sudo bash uninstall.sh --purge`。
 
 ## 目录
@@ -186,6 +224,8 @@ shieldwaf sidecar-disable # sidecar 回滚（默认 dry-run）
 | `/www/server/shieldwaf/backups/` | 升级时备份的旧插件目录（`plugin_<时间>`） |
 | `/www/server/shieldwaf/sidecar/` | Nginx sidecar 渲染产物、`sidecar.env` 示例、模板与文档（不自动改 vhost） |
 | `/www/server/shieldwaf/nginx_sidecar.py` | 本地渲染/备份/恢复/`nginx -t` 助手 |
+| `/www/server/shieldwaf/shieldwaf_menu.py` | 宝塔左侧菜单「ShieldWAF」注入 / 还原（`apply` / `restore` / `status`） |
+| `/www/server/shieldwaf/menu_backup/` | 注入前备份的面板原始文件（`config/menu.json`、`router.js`、`main.js`、`BTPanel/__init__.py`） |
 | `/www/server/shieldwaf/logs/` | 守护进程日志 |
 | `/etc/systemd/system/shieldwafd.service` | systemd 服务 |
 

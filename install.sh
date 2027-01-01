@@ -10,7 +10,7 @@
 #   GH_PROXY=https://ghfast.top bash install.sh
 #
 # 可选参数：
-#   --version <tag>      指定版本标签（如 v2.36.0；默认自动读取最新 GitHub Release）
+#   --version <tag>      指定版本标签（如 v2.37.0；默认自动读取最新 GitHub Release）
 #   --build              强制从源码编译（默认优先下载官方预编译插件包，下载/校验失败自动回退源码编译）
 #   --no-panel           只安装核心服务与 shieldwaf 终端命令，不安装宝塔插件
 #   --takeover [站点名]   安装完成后立即接管 80/443（不带域名=全部站点拦截并检测；
@@ -358,7 +358,8 @@ if [ -z "$PREFIX" ]; then
     if [ "$NO_PANEL" -eq 0 ] && [ "$HAS_PANEL" -eq 1 ]; then
         bash "$PLUGIN_HOME/install.sh" || die "核心安装失败（可手动执行 bash $PLUGIN_HOME/install.sh 查看原因）"
     else
-        bash "$PKG_DIR/install.sh" || die "核心安装失败"
+        # --no-panel：不注入宝塔左侧菜单
+        SHIELDWAF_NO_MENU=1 bash "$PKG_DIR/install.sh" || die "核心安装失败"
     fi
     ok "核心与命令已安装到 ${SW_HOME}"
 else
@@ -443,11 +444,13 @@ echo -e "  程序目录 : ${SW_HOME}"
 echo -e "  核心程序 : ${BIN_PATH}"
 echo -e "  终端管理 : ${C_B}shieldwaf${C_N}   （如 shieldwaf status / shieldwaf takeover / shieldwaf emergency）"
 if [ "$NO_PANEL" -eq 0 ] && [ "$HAS_PANEL" -eq 1 ] && [ -z "$PREFIX" ]; then
-echo -e "  面板入口 : 宝塔面板 -> 软件商店 -> 插件 -> ShieldWAF"
+echo -e "  面板入口 : 宝塔面板 -> 左侧菜单「ShieldWAF」（软件商店卡片点进去会报\"插件已不存在\"，用左侧菜单）"
+echo -e "             或直接访问 http://<面板地址>:<端口>/shieldwaf/index.html"
 echo -e "  开启防护 : 打开 ShieldWAF -> 概览 -> 接管 80 / 443（或命令行 shieldwaf takeover）"
 fi
 echo -e "  升级方式 : 再次执行同一行安装命令即可（自动备份旧核心/旧插件，保留 data/ 配置与数据）"
-echo -e "  卸载方法 : 宝塔面板 -> 软件商店 -> ShieldWAF -> 卸载（保留数据；彻底清除加 --purge）"
+echo -e "  卸载方法 : shieldwaf 菜单卸载 或 bash /www/server/panel/plugin/shieldwaf/uninstall.sh（保留数据；彻底清除加 --purge）"
+echo -e "  菜单修复 : shieldwaf menu status / shieldwaf menu apply / shieldwaf menu restore"
 echo -e "  OWASP CRS: 已内嵌在 shieldwafd 中（无需额外下载规则库）"
 echo -e "  GeoIP 库 : 可选（自备 CIDR<TAB>国家码 文本，设 SHIELDWAF_GEO_FILE；仓库 scripts/fetch_geoip.py 可生成）"
 echo -e "${C_G}============================================================${C_N}"

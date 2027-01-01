@@ -8,6 +8,9 @@ SERVICE="/etc/systemd/system/shieldwafd.service"
 PURGE=0
 [ "${1:-}" = "--purge" ] && PURGE=1
 
+if [ -f "$SW_HOME/shieldwaf_menu.py" ]; then
+  python3 "$SW_HOME/shieldwaf_menu.py" restore --no-restart >/dev/null 2>&1 || true
+fi
 if [ -f "$SW_HOME/shieldwaf.sh" ]; then
   bash "$SW_HOME/shieldwaf.sh" restore >/dev/null 2>&1 || true
 fi
@@ -20,6 +23,8 @@ else
   pkill -f "shieldwafd" >/dev/null 2>&1 || true
 fi
 command -v nginx >/dev/null 2>&1 && (nginx -s reload >/dev/null 2>&1 || true)
+# 左侧菜单注入已在上面还原；重启一次面板让面板前端/路由回到注入前的状态
+if [ -x /etc/init.d/bt ]; then /etc/init.d/bt restart >/dev/null 2>&1 || true; fi
 rm -f /usr/bin/shieldwaf
 
 if [ "$PURGE" -eq 1 ]; then

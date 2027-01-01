@@ -12,6 +12,41 @@ AIGC:
 
 本项目采用语义化版本。
 
+## 2.37.0 - 2027-01-01
+
+### Fixed
+
+- **宝塔面板点开 ShieldWAF 报 `{"status": false, "msg": "该插件已不存在或者已被删除"}`**：
+  宝塔「软件商店」的卡片只认云端商店插件，ShieldWAF 是本地第三方插件（云端查不到这个名字），
+  点卡片必然报这个错——插件其实已经装好了。现在给面板加了**和官方「Nginx 防火墙」并排的左侧菜单「ShieldWAF」**，
+  点菜单进去就是正常的 ShieldWAF 页面。
+- `plugin/shieldwaf/info.json` 补上宝塔插件文档要求的 `checks` 字段（`/www/server/panel/plugin/shieldwaf`，
+  用于检测插件是否安装）；软件商店卡片图标同步为 `ico-shieldwaf.svg`（之前是裂图）。
+
+### Added
+
+- **`plugin/shieldwaf/shieldwaf_menu.py`**（`apply` / `restore` / `status` / `ensure`）：
+  - `config/menu.json`（+ `local_menu.json`）插入 `id=memuAshieldwaf` 菜单项（插在 `memuAbtwaf` 之后；
+    找不到锚点就插到第 4 位），只增删自己这一项，不动用户其它菜单；
+  - `BTPanel/static/js/router.js` 插入 `/shieldwaf` 路由（`/*SHIELDWAF_ROUTE_BEGIN*/` … 标记块），
+    iframe 指向 `/shieldwaf/index.html`（宝塔标准 `/<插件名>/index.html` → `shieldwaf_main.index()`）；
+  - `BTPanel/static/js/main.js` 插入左侧菜单 SVG sprite（盾牌 + 对勾）；
+  - `BTPanel/__init__.py` 插入 `@app.route('/shieldwaf')`（返回面板 `index.html` 壳），改完立刻
+    `py_compile` 校验，不过就回滚；
+  - 改前整份备份到 `/www/server/shieldwaf/menu_backup/`（已存在不覆盖）；`apply` 幂等（重复执行只有一份注入块）；
+    `restore` 只删标记块；面板前端 js 版本号自动 bump 让浏览器拿新资源；
+  - 注入锚点找不到就**拒绝写入**（宁可不注入也不破坏面板），此时可用直连地址
+    `http://<面板地址>:<端口>/shieldwaf/index.html`；
+  - 环境变量 `SHIELDWAF_PANEL_DIR` / `SHIELDWAF_HOME` 可覆盖路径（测试用）。
+- **接进安装流程**：`plugin/shieldwaf/install.sh` 末尾自动 `apply --no-restart` 并让面板 3 秒后重启一次
+  （避免「导入插件」时同步重启打断面板的安装响应）；`uninstall.sh` 自动 `restore` 后重启面板；
+  一键 `install.sh` 的 `--no-panel` 时不注入菜单（`SHIELDWAF_NO_MENU=1`）。
+- **`shieldwaf menu [status|apply|restore]`** 命令行入口（`shieldwaf.sh` 新增 `menu` 子命令与菜单项 9）。
+- 新增 `plugin/shieldwaf/test_shieldwaf_menu.py`：在临时目录模拟面板结构，验证 apply 幂等、restore 还原、
+  锚点缺失时拒绝写入。
+- 文档：`docs/INSTALL_BT.md` 新增「面板入口在哪 / 「该插件已不存在或者已被删除」怎么办」一节（含排查命令与直连地址），
+  更新安装步骤、卸载与目录表；一键脚本结尾的入口提示改为左侧菜单。
+
 ## 2.36.0 - 2027-01-01
 
 ### Added

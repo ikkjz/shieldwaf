@@ -110,6 +110,25 @@ done
 [ -f "$PLUGIN_DIR/NGINX_SIDECAR.md" ] && cp -f "$PLUGIN_DIR/NGINX_SIDECAR.md" "$SIDECAR_DST/NGINX_SIDECAR.md" 2>/dev/null || true
 chmod 644 "$SIDECAR_DST"/* 2>/dev/null || true
 
+# 2c) 宝塔左侧菜单「ShieldWAF」（软件商店卡片只认云端插件，本地插件点卡片会报
+#     「该插件已不存在或者已被删除」；注入左侧菜单 + /shieldwaf 路由才是和官方 WAF 插件一样的入口）
+if [ "${SHIELDWAF_NO_MENU:-0}" != "1" ] && [ -d /www/server/panel ] && [ -f "$SW_HOME/shieldwaf_menu.py" ]; then
+  MENU_OUT="$(python3 "$SW_HOME/shieldwaf_menu.py" apply --no-restart 2>&1 || true)"
+  case "$MENU_OUT" in
+    *'"ok": true'*|*'"ok":true'*)
+      say "已注入宝塔左侧菜单「ShieldWAF」（面板会重启一次后生效）"
+      # 不在本脚本里同步重启面板：导入插件时重启会打断面板的安装响应，改为 3 秒后后台重启
+      if command -v nohup >/dev/null 2>&1; then
+        nohup bash -c 'sleep 3; (/etc/init.d/bt restart || bt restart) >/dev/null 2>&1' >/dev/null 2>&1 &
+      fi
+      ;;
+    *)
+      warn "左侧菜单注入未完成（不影响核心功能）：$MENU_OUT"
+      warn "可手动执行：python3 $SW_HOME/shieldwaf_menu.py apply"
+      ;;
+  esac
+fi
+
 # 3) 版本标记（与 plugin/info.json、Go Version 保持一致）
 echo "$PLUGIN_VERSION" > "$SW_HOME/VERSION"
 

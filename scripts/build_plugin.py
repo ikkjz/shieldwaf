@@ -22,7 +22,7 @@ FIXED_DATE = (2026, 1, 1, 0, 0, 0)
 ELF_MACHINES = {"amd64": 62, "arm64": 183}
 
 PLUGIN_FILES = ["info.json", "install.sh", "uninstall.sh", "shieldwaf_main.py", "shieldwaf_ui.html",
-                "shieldwaf.sh", "nginx_sidecar.py", "sidecar.env.example", "icon.svg",
+                "shieldwaf.sh", "shieldwaf_menu.py", "nginx_sidecar.py", "sidecar.env.example", "icon.svg",
                 "globe_map.json", "KWAF-MAP-NOTICE.txt", "three.min.js"]
 
 # 随插件分发的仓库文档/模板（源路径 -> zip 内相对 shieldwaf/ 的路径）

@@ -215,6 +215,7 @@ case "${1:-menu}" in
   sidecar-disable|sidecar_disable) shift; sidecar_disable "$@" ;;
   sidecar-guide|sidecar_guide) sidecar_guide ;;
   logs)     tail -n 200 "$SW_HOME/logs/daemon.log" 2>/dev/null ;;
+  menu)     shift; python3 "$SW_HOME/shieldwaf_menu.py" "${@:-status}" ;;
   *)
     echo "ShieldWAF 菜单"
     echo "  1) 状态        status"
@@ -225,6 +226,7 @@ case "${1:-menu}" in
     echo "  6) 应急还原    emergency"
     echo "  7) Nginx sidecar 集成（不抢占 80/443）"
     echo "  8) 撤销 sidecar（dry-run 回滚）"
+    echo "  9) 宝塔左侧菜单       menu"
     echo "  q) 退出"
     printf "请输入编号: "
     read -r choice

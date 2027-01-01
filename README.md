@@ -8,7 +8,7 @@ AIGC:
   PropagateID: afa2ef9f-bffe-4d75-9cba-7f4a4a5bdeae:3c2c8155-2fa9-4cf8-aa3e-1b928accd907
   ReservedCode2: ""
 ---
-# ShieldWAF v2.36.0
+# ShieldWAF v2.37.0
 
 **宝塔面板插件形态的网站防火墙** —— Go 核心（`shieldwafd` 单二进制）+ 宝塔 Python 插件壳（`shieldwaf_main.py`）。
 宝塔插件 + Go 单二进制数据面。支持原有 80/443 takeover 模式，也支持保留宝塔 Nginx 公网入口的本机 sidecar 模式；sidecar 接入和回滚流程见 [docs/NGINX_SIDECAR.md](docs/NGINX_SIDECAR.md)。
@@ -180,8 +180,12 @@ bash install.sh --takeover
 
 装完（或导入 zip 后）的启用步骤：
 
-1. 打开 ShieldWAF → 概览 → **接管 80 / 443**；或按 [Nginx sidecar 文档](docs/NGINX_SIDECAR.md) 保留宝塔 Nginx 公网入口；
-2. 站点页设置各域名模式（`block` / `observe` / `off`）。
+1. 从宝塔**左侧菜单「ShieldWAF」**进入（安装时会自动注入，和官方「Nginx 防火墙」同一排；
+   面板重启一次后出现）。软件商店里的 ShieldWAF 卡片点进去会报「该插件已不存在或者已被删除」——
+   那是宝塔按插件名去云端商店查不到（本地第三方插件都这样），**请用左侧菜单**；
+   菜单没出来时可直接访问 `http://<面板地址>:<端口>/shieldwaf/index.html`，或 `shieldwaf menu apply` 重新注入；
+2. 概览 → **接管 80 / 443**；或按 [Nginx sidecar 文档](docs/NGINX_SIDECAR.md) 保留宝塔 Nginx 公网入口；
+3. 站点页设置各域名模式（`block` / `observe` / `off`）。
 
 命令行：`shieldwaf takeover`、`shieldwaf emergency`、`shieldwaf status`、`shieldwaf config-check`；
 或直接 `shieldwafd takeover|restore|status|config-check|ban|simulate|events|sites`。
