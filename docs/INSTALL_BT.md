@@ -56,7 +56,7 @@ GH_PROXY=https://ghfast.top bash install.sh
 
 | 参数 | 说明 |
 | --- | --- |
-| `--version <tag>` | 指定版本（如 `v2.37.1`），默认读最新 Release |
+| `--version <tag>` | 指定版本（如 `v2.37.2`），默认读最新 Release |
 | `--build` | 强制从源码编译 |
 | `--no-panel` | 只装核心 + `shieldwaf` 命令，不写宝塔插件目录 |
 | `--takeover` | 安装完立即接管 80 / 443（整机接管，全部站点按默认模式拦截） |
@@ -142,7 +142,7 @@ sudo bash "$staging/shieldwaf/install.sh"     # 核对核心版本后安装，�
 想从源码编译（需要 Go ≥ 1.26）：
 
 ```bash
-git clone --depth 1 --branch v2.37.1 https://github.com/ikkjz/shieldwaf.git
+git clone --depth 1 --branch v2.37.2 https://github.com/ikkjz/shieldwaf.git
 cd shieldwaf/go
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -buildvcs=false \
   -ldflags "-s -w -buildid= -X main.Version=$(cat ../VERSION)" -o ../plugin/shieldwaf/shieldwafd .

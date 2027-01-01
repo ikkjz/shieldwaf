@@ -27,7 +27,7 @@ esac
 for cmd in python3 sha256sum install mktemp; do
   command -v "$cmd" >/dev/null 2>&1 || die "缺少命令：$cmd"
 done
-for f in shieldwafd shieldwaf_main.py shieldwaf_ui.html shieldwaf.sh info.json icon.svg \
+for f in shieldwafd shieldwaf_main.py shieldwaf_ui.html shieldwaf.sh shieldwaf_menu.py info.json icon.svg \
          nginx_sidecar.py sidecar.env.example globe_map.json KWAF-MAP-NOTICE.txt; do
   [ -f "$PLUGIN_DIR/$f" ] || die "插件包缺少文件：$f"
 done
@@ -89,10 +89,11 @@ else
 fi
 
 # 2) 插件文件
-for f in shieldwaf_main.py shieldwaf_ui.html shieldwaf.sh info.json icon.svg \
+for f in shieldwaf_main.py shieldwaf_ui.html shieldwaf.sh shieldwaf_menu.py info.json icon.svg \
         nginx_sidecar.py sidecar.env.example globe_map.json KWAF-MAP-NOTICE.txt; do
   [ -f "$PLUGIN_DIR/$f" ] && cp -f "$PLUGIN_DIR/$f" "$SW_HOME/$f"
 done
+chmod 755 "$SW_HOME/shieldwaf_menu.py" 2>/dev/null || true
 chmod 700 "$SW_HOME/shieldwaf.sh" 2>/dev/null || true
 chmod 644 "$SW_HOME/nginx_sidecar.py" 2>/dev/null || true
 [ -f "$SW_HOME/shieldwaf.sh" ] && ln -sf "$SW_HOME/shieldwaf.sh" /usr/bin/shieldwaf 2>/dev/null || true

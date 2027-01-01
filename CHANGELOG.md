@@ -12,6 +12,18 @@ AIGC:
 
 本项目采用语义化版本。
 
+## 2.37.2 - 2027-01-01
+
+### Fixed
+
+- **2.37.1 装完 `/www/server/shieldwaf/shieldwaf_menu.py` 不存在**：zip 里打进了 `shieldwaf_menu.py`，
+  但 `plugin/shieldwaf/install.sh` 的**拷贝清单和预检清单漏了它**（`[ -f ... ] && cp` 静默跳过），
+  于是 `install.sh` 的菜单注入分支 `[ -f "$SW_HOME/shieldwaf_menu.py" ]` 直接跳过，菜单自然没有。
+  已把 `shieldwaf_menu.py` 加进两份清单并 `chmod 755`。
+- 新增 `plugin/shieldwaf/test_plugin_manifest.py`：用 AST 读 `scripts/build_plugin.py::PLUGIN_FILES`，
+  断言每个打进 zip 的插件文件都被 `install.sh` 拷贝到 `$SW_HOME`（`install.sh`/`uninstall.sh`/`three.min.js`
+  只留在插件目录，单独豁免），核心文件必须在预检清单里；已加入 `scripts/local_check.sh`。
+
 ## 2.37.1 - 2027-01-01
 
 ### Fixed
