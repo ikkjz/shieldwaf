@@ -8,7 +8,7 @@ AIGC:
   PropagateID: afa2ef9f-bffe-4d75-9cba-7f4a4a5bdeae:3c2c8155-2fa9-4cf8-aa3e-1b928accd907
   ReservedCode2: ""
 ---
-# ShieldWAF v2.35.0
+# ShieldWAF v2.36.0
 
 **宝塔面板插件形态的网站防火墙** —— Go 核心（`shieldwafd` 单二进制）+ 宝塔 Python 插件壳（`shieldwaf_main.py`）。
 宝塔插件 + Go 单二进制数据面。支持原有 80/443 takeover 模式，也支持保留宝塔 Nginx 公网入口的本机 sidecar 模式；sidecar 接入和回滚流程见 [docs/NGINX_SIDECAR.md](docs/NGINX_SIDECAR.md)。
@@ -145,18 +145,43 @@ go/                     Go 模块（module github.com/ikkjz/shieldwaf；v2.33 �
   bench_test.go         基准（引擎 / 端到端 / 直连上游对照）
 plugin/shieldwaf/       宝塔插件：info.json / install.sh / uninstall.sh / shieldwaf_main.py /
                         shieldwaf_ui.html / shieldwaf.sh / icon.svg
+install.sh              一键安装 / 升级脚本（下载 Release 预编译包 + SHA256 校验 + 源码编译回退）
 scripts/build_plugin.py 打插件 zip（内嵌 linux-amd64 的 shieldwafd）
-docs/INSTALL_BT.md      宝塔安装与接管步骤
+docs/INSTALL_BT.md      部署方式（一键脚本 / 导入 zip / 源码 / Docker）与接管步骤
 .github/workflows/      ci.yml（test ubuntu+windows + 可复现交叉编译 + 插件打包）、release.yml（tag → Release）
 ```
 
-## 安装（宝塔面板）
+## 一键部署 / 安装
 
-见 [docs/INSTALL_BT.md](docs/INSTALL_BT.md)：
+```bash
+# 方式一：一行命令在线安装（Ubuntu / Debian + 宝塔面板，root 执行）
+curl -sSO https://raw.githubusercontent.com/ikkjz/shieldwaf/main/install.sh && bash install.sh
 
-1. 宝塔 → 软件商店 → **导入插件** → 导入与当前发布版本匹配的 `shieldwaf-bt-plugin-<version>-linux-amd64.zip`；
-2. 打开 ShieldWAF → 概览 → **接管 80 / 443**；或按 [Nginx sidecar 文档](docs/NGINX_SIDECAR.md) 保留宝塔 Nginx 公网入口；
-3. 站点页设置各域名模式（`block` / `observe` / `off`）。
+# 国内服务器加速 GitHub 下载（可选）
+GH_PROXY=https://ghfast.top bash install.sh
+# 装完直接接管 80 / 443（默认不接管，现有网站不受影响）
+bash install.sh --takeover
+# 只保护指定域名（其余站点模式设为 off）：--takeover a.com --takeover b.com
+```
+
+脚本会按架构（amd64 / arm64）下载 Release 预编译插件包并 **SHA256 校验**，失败自动回退源码编译；
+装 `/www/server/shieldwaf`、`/usr/bin/shieldwaf`、`shieldwafd.service` 和宝塔插件目录，
+**默认不抢占 80/443**；再次执行同一行命令即安全升级（备份旧核心/旧插件，保留 `data/`）。
+参数：`--version <tag>`、`--build`、`--no-panel`、`--takeover [域名…]`、`--prefix <目录>`。
+
+| 方式 | 入口 |
+| --- | --- |
+| 一、一行命令在线安装（推荐） | 上面的 `curl … && bash install.sh` |
+| 二、宝塔「导入插件」zip | 软件商店 → 导入插件 → `shieldwaf-bt-plugin-<ver>-linux-<arch>.zip` |
+| 三、命令行手动安装 / 源码构建 | `bash install.sh --check` / `bash install.sh --build` |
+| 四、Docker / Docker Compose | `docker compose up -d --build` |
+
+完整步骤、CDN 真实 IP（`trusted_proxies`）、sidecar、卸载与目录说明见 [docs/INSTALL_BT.md](docs/INSTALL_BT.md)。
+
+装完（或导入 zip 后）的启用步骤：
+
+1. 打开 ShieldWAF → 概览 → **接管 80 / 443**；或按 [Nginx sidecar 文档](docs/NGINX_SIDECAR.md) 保留宝塔 Nginx 公网入口；
+2. 站点页设置各域名模式（`block` / `observe` / `off`）。
 
 命令行：`shieldwaf takeover`、`shieldwaf emergency`、`shieldwaf status`、`shieldwaf config-check`；
 或直接 `shieldwafd takeover|restore|status|config-check|ban|simulate|events|sites`。

@@ -33,12 +33,25 @@ svc() {
   esac
 }
 
+nginx_bin() {
+  if command -v nginx >/dev/null 2>&1; then command -v nginx; return 0; fi
+  # 宝塔面板的 Nginx 不在 PATH 里，按默认路径兜底
+  local cand
+  for cand in /www/server/nginx/sbin/nginx /usr/local/nginx/sbin/nginx /usr/sbin/nginx /usr/local/openresty/nginx/sbin/nginx; do
+    [ -x "$cand" ] && { echo "$cand"; return 0; }
+  done
+  return 1
+}
+
 nginx_reload() {
-  if command -v nginx >/dev/null 2>&1; then nginx -s reload >/dev/null 2>&1 || nginx -t; fi
+  local nb
+  nb="$(nginx_bin)" || { echo "[ShieldWAF][WARN] 未找到 nginx 命令，请手动 nginx -s reload"; return 0; }
+  if ! "$nb" -s reload >/dev/null 2>&1; then "$nb" -t || true; fi
+  return 0
 }
 
 takeover() {
-  "$BIN" takeover || return 1
+  "$BIN" takeover "$@" || return 1
   nginx_reload
   svc start
   echo "[ShieldWAF] 已接管 80/443：Nginx 已改到回环端口，shieldwafd 正在对外服务"
@@ -196,7 +209,7 @@ case "${1:-menu}" in
   restart)  svc restart ;;
   status)   "$BIN" status ;;
   config-check|check-config) "$BIN" config-check ;;
-  takeover) takeover ;;
+  takeover) shift; takeover "$@" ;;
   restore|emergency) restore ;;
   sidecar-enable|sidecar_enable) shift; sidecar_enable "$@" ;;
   sidecar-disable|sidecar_disable) shift; sidecar_disable "$@" ;;

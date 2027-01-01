@@ -44,6 +44,7 @@ jobs:
       - name: Shell syntax
         if: runner.os == 'Linux'
         run: |
+          bash -n install.sh
           bash -n plugin/shieldwaf/install.sh
           bash -n plugin/shieldwaf/uninstall.sh
           bash -n plugin/shieldwaf/shieldwaf.sh
@@ -91,6 +92,7 @@ jobs:
             dist/shieldwafd-linux-*
             dist/SHA256SUMS
             dist/shieldwaf-bt-plugin-*.zip
+            install.sh
 
       - name: Benchmarks (compile only, run quick)
         working-directory: go

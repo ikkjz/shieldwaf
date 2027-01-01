@@ -43,6 +43,7 @@ python3 plugin/shieldwaf/test_api_rate_preview.py
 python3 scripts/check_ui_js.py
 
 echo "[local-check] bash syntax"
+bash -n install.sh
 bash -n plugin/shieldwaf/shieldwaf.sh
 bash -n plugin/shieldwaf/install.sh
 bash -n plugin/shieldwaf/uninstall.sh

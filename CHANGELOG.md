@@ -12,6 +12,37 @@ AIGC:
 
 本项目采用语义化版本。
 
+## 2.36.0 - 2027-01-01
+
+### Added
+
+- **一行命令在线安装 / 升级脚本 `install.sh`（仓库根目录）**：
+  `curl -sSO https://raw.githubusercontent.com/ikkjz/shieldwaf/main/install.sh && bash install.sh`
+  - 自动识别架构（amd64 / arm64）与基础工具（缺 python3/curl 时尝试 apt/dnf/yum 安装）；
+  - 读最新 GitHub Release，下载 `shieldwaf-bt-plugin-<ver>-linux-<arch>.zip` 与 `SHA256SUMS` 并**校验哈希**
+    （校验插件包，或包内 `shieldwafd` 与 `shieldwafd-linux-<arch>` 一致）才安装；
+  - 下载/校验失败**自动回退源码编译**：源码包 → 临时 Go 工具链（go1.27.5）→ `CGO_ENABLED=0 go build -trimpath -buildvcs=false`；
+  - 安装到 `/www/server/shieldwaf`、`/usr/bin/shieldwaf`、`shieldwafd.service`（只注册 + enable，不启动），
+    检测到宝塔面板时把插件文件放进 `/www/server/panel/plugin/shieldwaf` 并备份旧插件目录到 `backups/plugin_<时间>`；
+  - **默认不接管 80/443、不 reload Nginx**；`--takeover` 安装完立即接管（整机），`--takeover <域名>` 接管后
+    只保护列出的域名（设 `block`）、其余站点设 `off`（通过本地管理 API 设置站点模式）；
+  - 支持 `GH_PROXY` 加速前缀、`--version`、`--build`、`--no-panel`、`--prefix <目录>`（沙箱测试）；
+  - 重复执行同一行命令即升级：`data/`（settings / rules_custom / bans / whitelist / sites / events.jsonl）原样保留。
+- **「只保护部分域名」怎么实现**：`shieldwafd takeover` 仍是整机接管（`shieldwafd` 整机监听 80/443，
+  必须把所有站点的 `listen` 都挪到回环端口，否则 Nginx 还占着 80，WAF 起不来）；`--takeover <域名>` 会在接管 +
+  启动后调用本地管理 API（`POST /api/sites/mode`）把列出的域名设为 `block`、其余站点设为 `off`。
+- **`shieldwaf.sh` 增强**：`nginx` 不在 PATH 时按 `/www/server/nginx/sbin/nginx`、
+  `/usr/local/nginx/sbin/nginx`、`/usr/local/openresty/nginx/sbin/nginx` 兜底；`shieldwaf takeover [域名…]` 透传参数。
+- **Release 资产更全**：`SHA256SUMS` 现在同时覆盖 `shieldwafd-linux-*`、两份宝塔插件 zip 与 `install.sh`；
+  Release 附带 `install.sh`（`--version` 可锁定版本）；CI 增加 `bash -n install.sh`。
+- **文档**：`docs/INSTALL_BT.md` 重写为四种部署方式（一行命令 / 导入 zip / 命令行与源码 / Docker），
+  新增「CDN 后面部署（trusted_proxies 还原访客真实 IP）」一节；README 顶部加「一键部署 / 安装」。
+
+### Changed
+
+- 版本号统一为 `2.36.0`：`VERSION`、`go/main.go`、`plugin/shieldwaf/info.json`、README、`docker-compose.yml` 镜像标签。
+- 宝塔插件 `install.sh` 无改动：仍只做静态预检 + 安装核心/文件 + 注册 systemd 单元，不接管站点。
+
 ## 2.35.0 - 2027-01-01
 
 ### Added
